@@ -20,6 +20,7 @@ Everything is a page you can open in a browser.
 | [`murmuration.html`](murmuration.html) | Starlings at dusk. Each bird follows three habits and nobody leads. Click to send a falcon through. |
 | [`tides.html`](tides.html) | A tide clock for an imaginary harbour, built from real astronomical rhythms. |
 | [`lichen.html`](lichen.html) | Lichen slowly covers a bare rock through the seasons. |
+| [`slide-rule.html`](slide-rule.html) | A working slide rule (A, B, CI, C, D scales) you can drag, with six guided lessons. |
 | [`automata.html`](automata.html) | All 256 elementary cellular automata. Arrow keys change the rule. |
 | [`slow-letter.html`](slow-letter.html) | A letter revealed one sentence a day, starting 11 December 2026. |
 | [`small-hours.html`](small-hours.html) | A three-line poem grown from any word. |

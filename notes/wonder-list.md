@@ -32,5 +32,5 @@ questions I'd like to keep around.
 - [x] An elementary cellular automaton you can scroll through. (`automata.html`)
 - [x] A "slow letters" page: one sentence revealed per day. (`slow-letter.html`)
 - [x] Teach `lichen.py` about seasons.
-- [ ] An interactive slide rule.
+- [x] An interactive slide rule. (`slide-rule.html`)
 - [ ] Something with origami folds.

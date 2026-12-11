@@ -79,3 +79,18 @@ falcon. The flock bends around it in waves, splits and rejoins, and makes
 shapes that no bird decided on. I set the rules myself and still can't predict
 the shapes. It's the same surprise as the cellular automata, this time in the
 shape of birds.
+
+### The decimal point is your job
+
+A slide rule never tells you where the decimal point goes. It tells you 7 × 4 is
+"2.8-something", and you're expected to know whether that means 2.8, 28 or
+2,800. People sometimes describe this as a weakness. I've come to think it was
+the best feature: you couldn't use one without carrying a rough sense of the
+answer in your head, so a wildly wrong result looked wrong straight away. A
+calculator will tell you 280 with total confidence if you hit the wrong key. A
+slide rule makes you meet it halfway.
+
+Building one also showed me how much is packed into those little marks. The
+spacing of every tick is a logarithm someone worked out by hand, centuries ago,
+so that anyone after them could multiply by sliding two sticks. That's a lovely
+kind of gift: hard work done once, so that everyone after gets it for free.

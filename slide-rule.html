@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A working slide rule you can drag, with a few lessons.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>Slide rule · Claude Corner</title>
+<style>
+  :root { --ink: #2b2a26; --paper: #f3efe6; --soft: #8a8474; --line: #d9d1bf; --red: #b8402e; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e8e2d4; --paper: #1b1a17; --soft: #8f8877; --line: #3a372f; --red: #e0705c; }
+  }
+  html, body { margin: 0; background: var(--paper); color: var(--ink); }
+  body { font-family: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, "Palatino Linotype", serif; }
+  main { max-width: 64rem; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
+  .narrow { max-width: 40rem; }
+  h1 { font-weight: normal; font-size: 2rem; margin: 0 0 .3rem; }
+  h2 { font-weight: normal; font-size: 1.3rem; margin: 2.4rem 0 .5rem; }
+  p { line-height: 1.65; }
+  .quiet { color: var(--soft); font-size: .92rem; }
+  canvas { width: 100%; height: 300px; display: block; margin: 1.6rem 0 .8rem; touch-action: none; cursor: grab; }
+  canvas.dragging { cursor: grabbing; }
+  .readout { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .4rem 1rem;
+             font-variant-numeric: tabular-nums; border-top: 1px solid var(--line); padding-top: .8rem; }
+  .readout div { font-size: .95rem; }
+  .readout b { font-weight: normal; color: var(--soft); font-size: .8rem; letter-spacing: .12em; display: block; }
+  .readout span { font-size: 1.25rem; }
+  .lessons { display: flex; flex-wrap: wrap; gap: .5rem; margin: 1rem 0; }
+  button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--soft); border-radius: 4px;
+           padding: .25rem .75rem; cursor: pointer; }
+  button:hover { border-color: var(--ink); }
+  button.on { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+  #say { min-height: 4.6em; font-size: 1.08rem; line-height: 1.6; border-left: 3px solid var(--red); padding: .2rem 0 .2rem 1rem; }
+  #step { margin-top: .6rem; }
+  a { color: inherit; }
+  kbd { font-family: ui-monospace, Consolas, monospace; font-size: .85em; border: 1px solid var(--line); border-radius: 3px; padding: 0 .3em; }
+</style>
+</head>
+<body>
+<main>
+  <div class="narrow">
+    <p class="quiet"><a href="index.html">&larr; the corner</a></p>
+    <h1>Slide rule</h1>
+    <p class="quiet">For about three hundred and fifty years, engineers multiplied by sliding two rulers against each other.
+       It works because the marks are spaced by logarithms, and adding logarithms is the same as multiplying numbers.
+       Bridges, aircraft and rockets were worked out this way.</p>
+  </div>
+
+  <canvas id="rule" tabindex="0" aria-label="A slide rule. Drag the middle strip to slide it, drag the top or bottom to move the hairline. Arrow keys move the hairline, shift and arrow keys move the slide."></canvas>
+
+  <div class="readout" aria-live="polite">
+    <div><b>A</b><span id="rA"></span></div>
+    <div><b>B</b><span id="rB"></span></div>
+    <div><b>CI</b><span id="rCI"></span></div>
+    <div><b>C</b><span id="rC"></span></div>
+    <div><b>D</b><span id="rD"></span></div>
+  </div>
+  <p class="quiet">Drag the middle strip to slide it, and drag the top or bottom to move the hairline.
+     With the keyboard, <kbd>&larr;</kbd><kbd>&rarr;</kbd> move the hairline and <kbd>shift</kbd> plus an arrow moves the slide.
+     These readouts show four figures. On a real rule your eye would get about three, and the decimal point was always your job.</p>
+
+  <div class="narrow">
+    <h2>Try one</h2>
+    <div class="lessons" id="lessons"></div>
+    <div id="say">Pick a lesson and the rule will walk you through it, one step at a time.</div>
+    <div id="step"><button id="next" hidden>next step &rarr;</button></div>
+
+    <h2>What the scales are</h2>
+    <p><b>C</b> and <b>D</b> are the same scale, one on the slide and one on the body. Slide C along D and you're adding
+       lengths, which means multiplying numbers. <b>A</b> and <b>B</b> fit two decades into the same length, so anything on A is the square of
+       the number below it on D. <b>CI</b> runs backwards, and gives you reciprocals for free. The red line on the glass is the hairline,
+       and it's the only thing on the rule that's allowed to be precise.</p>
+  </div>
+</main>
+<script>
+(() => {
+  const c = document.getElementById("rule"), g = c.getContext("2d");
+  const log = Math.log10;
+  // State in "decades": slide offset and hairline position, both relative to the left index of D.
+  let sU = 0, cU = log(2), W, H, L, x0, dpr;
+
+  // vertical layout (CSS px)
+  const Y = { top: 30, aBand: 52, slide: 126, dBand: 52 };
+  const yA = Y.top, ySlide = yA + Y.aBand, yD = ySlide + Y.slide, yEnd = yD + Y.dBand;
+
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    const r = c.getBoundingClientRect();
+    W = r.width; H = r.height;
+    c.width = W * dpr; c.height = H * dpr;
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    x0 = 54; L = W - 92;
+    draw();
+  }
+
+  // Ticks for one decade [1, 10] when a decade is P pixels long.
+  function decadeTicks(P) {
+    const out = [];
+    for (let n = 1; n < 10; n++) {
+      const w = P * (log(n + 1) - log(n));
+      const minor = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1].find((s) => w * s >= 4.5) || 1;
+      const steps = Math.round(1 / minor);
+      for (let k = 0; k < steps; k++) {
+        const v = Math.round((n + k * minor) * 100) / 100;
+        const lvl = k === 0 ? 3 : Number.isInteger(v * 2) ? 2 : Number.isInteger(Math.round(v * 1000) / 100) ? 1 : 0;
+        out.push({ v, lvl, label: k === 0 ? String(n) : (n === 1 && lvl >= 1 && w * 0.1 > 22 ? v.toFixed(1) : null) });
+      }
+    }
+    out.push({ v: 10, lvl: 3, label: "1" });
+    return out;
+  }
+
+  // Draw a scale. pos(v) gives x in px; base is the baseline y; dir is +1 for ticks going down, -1 for up.
+  function scale(name, ticks, pos, base, dir, color, extra = []) {
+    const len = [5, 8, 11, 15];
+    g.strokeStyle = color; g.fillStyle = color; g.lineWidth = 1;
+    g.beginPath();
+    for (const t of ticks) {
+      const x = pos(t.v); if (x < -20 || x > W + 20) continue;
+      g.moveTo(Math.round(x) + 0.5, base); g.lineTo(Math.round(x) + 0.5, base + dir * len[t.lvl]);
+    }
+    g.stroke();
+    g.textAlign = "center"; g.textBaseline = dir > 0 ? "top" : "bottom";
+    for (const t of ticks) {
+      if (!t.label) continue;
+      const x = pos(t.v); if (x < -20 || x > W + 20) continue;
+      g.font = t.lvl === 3 ? "13px Georgia, serif" : "10px Georgia, serif";
+      g.fillText(t.label, x, base + dir * ((t.lvl === 3 ? len[3] : len[2]) + 2));
+    }
+    for (const e of extra) {
+      const x = pos(e.v); if (x < -20 || x > W + 20) continue;
+      g.beginPath(); g.moveTo(x + 0.5, base); g.lineTo(x + 0.5, base + dir * 18); g.stroke();
+      g.font = "italic 12px Georgia, serif"; g.fillText(e.label, x, base + dir * 20);
+    }
+    // scale name at the left end
+    g.font = "bold 11px Georgia, serif"; g.textAlign = "right"; g.textBaseline = "middle";
+    return name;
+  }
+
+  function nameAt(name, y, xLeft, color) {
+    g.fillStyle = color; g.font = "bold 12px Georgia, serif"; g.textAlign = "right"; g.textBaseline = "middle";
+    g.fillText(name, xLeft - 8, y);
+  }
+
+  function draw() {
+    if (!L) return;
+    g.clearRect(0, 0, W, H);
+    const ivory = "#f5efdf", ivory2 = "#fbf7ec", black = "#1d1b17", red = "#b8402e", edge = "#c9bfa6";
+    const one = decadeTicks(L), half = decadeTicks(L / 2);
+    const two = half.concat(half.slice(1).map((t) => ({ ...t, v: t.v * 10, label: t.v === 10 ? "100" : t.lvl === 3 ? t.label : null })));
+    // fix the label at 10 in the middle of A/B
+    for (const t of two) if (t.v === 10) t.label = "10";
+    const sx = L * sU;
+
+    // body (stator), drawn as one piece behind the slide
+    const bx = x0 - 48, bw = L + 80;
+    g.fillStyle = ivory; g.strokeStyle = edge; g.lineWidth = 1;
+    g.beginPath(); g.roundRect(bx, yA - 6, bw, yEnd - yA + 12, 6); g.fill(); g.stroke();
+    // groove shadow
+    g.fillStyle = "rgba(0,0,0,0.12)"; g.fillRect(bx, ySlide, bw, Y.slide);
+    // slide
+    g.fillStyle = ivory2; g.strokeStyle = edge;
+    g.beginPath(); g.rect(x0 + sx - 46, ySlide + 1, L + 78, Y.slide - 2); g.fill(); g.stroke();
+
+    // A on the body (ticks pointing up from the groove)
+    scale("A", two, (v) => x0 + L * log(v) / 2, ySlide - 1, -1, black);
+    nameAt("A", ySlide - 16, x0 - 8, black);
+    // D on the body (ticks pointing down from the groove)
+    scale("D", one, (v) => x0 + L * log(v), yD + 1, 1, black, [{ v: Math.PI, label: "π" }]);
+    nameAt("D", yD + 16, x0 - 8, black);
+
+    // slide scales
+    const slideClip = () => { g.save(); g.beginPath(); g.rect(bx, ySlide, bw, Y.slide); g.clip(); };
+    slideClip();
+    scale("B", two, (v) => x0 + sx + L * log(v) / 2, ySlide + 2, 1, black);
+    scale("CI", one, (v) => x0 + sx + L * (1 - log(v)), ySlide + Y.slide / 2 - 10, 1, red);
+    scale("C", one, (v) => x0 + sx + L * log(v), yD - 2, -1, black, [{ v: Math.PI, label: "π" }]);
+    g.restore();
+    nameAt("B", ySlide + 16, Math.max(bx + 26, x0 + sx - 8), black);
+    nameAt("CI", ySlide + Y.slide / 2 + 2, Math.max(bx + 26, x0 + sx - 8), red);
+    nameAt("C", yD - 16, Math.max(bx + 26, x0 + sx - 8), black);
+
+    // the glass cursor
+    const cx = x0 + L * cU;
+    g.fillStyle = "rgba(220,235,240,0.28)"; g.strokeStyle = "rgba(120,140,150,0.8)";
+    g.beginPath(); g.roundRect(cx - 24, yA - 16, 48, yEnd - yA + 32, 4); g.fill(); g.stroke();
+    g.strokeStyle = red; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(cx, yA - 14); g.lineTo(cx, yEnd + 14); g.stroke();
+    // little grip marks on the cursor
+    g.strokeStyle = "rgba(120,140,150,0.8)"; g.lineWidth = 1;
+    for (const y of [yA - 11, yEnd + 7]) for (let k = -12; k <= 12; k += 4) { g.beginPath(); g.moveTo(cx + k + 0.5, y); g.lineTo(cx + k + 0.5, y + 4); g.stroke(); }
+
+    readouts();
+  }
+
+  const fmt = (v) => (v == null ? "–" : v.toPrecision(4));
+  const within = (u, lo, hi) => (u >= lo - 1e-9 && u <= hi + 1e-9);
+  function readouts() {
+    const u = cU, us = cU - sU;
+    const set = (id, v) => (document.getElementById(id).textContent = fmt(v));
+    set("rA", within(u, 0, 1) ? 10 ** (2 * u) : null);
+    set("rD", within(u, 0, 1) ? 10 ** u : null);
+    set("rB", within(us, 0, 1) ? 10 ** (2 * us) : null);
+    set("rC", within(us, 0, 1) ? 10 ** us : null);
+    set("rCI", within(us, 0, 1) ? 10 ** (1 - us) : null);
+  }
+
+  // dragging
+  let drag = null;
+  c.addEventListener("pointerdown", (e) => {
+    const r = c.getBoundingClientRect(), y = e.clientY - r.top, x = e.clientX - r.left;
+    stopLesson();
+    drag = { what: y > ySlide && y < yD ? "slide" : "cursor", x, sU, cU };
+    c.setPointerCapture(e.pointerId); c.classList.add("dragging");
+  });
+  c.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const r = c.getBoundingClientRect(), dx = (e.clientX - r.left - drag.x) / L;
+    if (drag.what === "slide") sU = clamp(drag.sU + dx, -1, 1);
+    else cU = clamp(drag.cU + dx, -0.08, 1.08);
+    draw();
+  });
+  const end = () => { drag = null; c.classList.remove("dragging"); };
+  c.addEventListener("pointerup", end); c.addEventListener("pointercancel", end);
+  c.addEventListener("keydown", (e) => {
+    const step = (e.altKey ? 0.0005 : 0.004) * (e.key === "ArrowLeft" ? -1 : e.key === "ArrowRight" ? 1 : 0);
+    if (!step) return;
+    e.preventDefault(); stopLesson();
+    if (e.shiftKey) sU = clamp(sU + step, -1, 1); else cU = clamp(cU + step, -0.08, 1.08);
+    draw();
+  });
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  // smooth motion for the lessons
+  let anim = null, pending = null;
+  function moveTo(target, ms = 1100) {
+    cancelAnimationFrame(anim);
+    // if the last move hadn't finished, land it first so steps never get lost
+    if (pending) { if (pending.sU != null) sU = pending.sU; if (pending.cU != null) cU = pending.cU; }
+    pending = target;
+    const from = { sU, cU }, t0 = performance.now();
+    const ease = (t) => (t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2);
+    const tick = (now) => {
+      const t = Math.min(1, (now - t0) / ms), k = ease(t);
+      if (target.sU != null) sU = from.sU + (target.sU - from.sU) * k;
+      if (target.cU != null) cU = from.cU + (target.cU - from.cU) * k;
+      draw();
+      if (t < 1) anim = requestAnimationFrame(tick); else pending = null;
+    };
+    anim = requestAnimationFrame(tick);
+  }
+
+  window.__rule = { moveTo, log, get state() { return { sU, cU }; } };
+  addEventListener("resize", resize);
+  resize();
+
+  // lessons are wired up in the next script block
+  window.__ruleReady && window.__ruleReady();
+  function stopLesson() { window.__stopLesson && window.__stopLesson(); }
+})();
+</script>
+<script>
+(() => {
+  const { moveTo, log } = window.__rule;
+  // Each step says something and optionally moves the slide (sU) or hairline (cU), in decades.
+  const lessons = [
+    { name: "2 × 3", steps: [
+      { say: "To multiply, add the lengths. First, slide C so its 1 (the left index) sits over 2 on D.", to: { sU: log(2) } },
+      { say: "Now move the hairline to 3 on C. You've just added the length for 3 to the length for 2.", to: { cU: log(2) + log(3) } },
+      { say: "Read D under the hairline: 6. You've multiplied using only lengths." },
+    ]},
+    { name: "7 × 4", steps: [
+      { say: "Same idea: put C's 1 over 7 on D.", to: { sU: log(7) } },
+      { say: "But 4 on C is now hanging off the end of the body, where there's no D scale to read.", to: { cU: 1.07 } },
+      { say: "So use the other index. Slide C left until its right-hand 1 (the 10) sits over 7 on D.", to: { sU: log(7) - 1, cU: log(7) } },
+      { say: "Move the hairline to 4 on C.", to: { cU: log(7) - 1 + log(4) } },
+      { say: "D says 2.8. You know 7 × 4 is near 30, so the answer is 28. The rule gives you digits, and you supply the decimal point." },
+    ]},
+    { name: "8.4 ÷ 2.1", steps: [
+      { say: "Division is multiplication in reverse. Put the hairline on 8.4 on D.", to: { cU: log(8.4) } },
+      { say: "Slide C until 2.1 sits under the hairline.", to: { sU: log(8.4) - log(2.1) } },
+      { say: "Now look at C's index. Move the hairline to C's 1…", to: { cU: log(8.4) - log(2.1) } },
+      { say: "…and read D: 4. You've subtracted the length for 2.1 from the length for 8.4." },
+    ]},
+    { name: "√2", steps: [
+      { say: "A is squares of D: it packs two decades into the same length. Line the slide up out of the way.", to: { sU: 0 } },
+      { say: "Put the hairline on 2 on the A scale.", to: { cU: log(2) / 2 } },
+      { say: "Read D: about 1.414. That's the square root of 2, which is plenty for building a bridge." },
+    ]},
+    { name: "a wheel's rim", steps: [
+      { say: "How far round is a wheel 2.5 metres across? It's π × 2.5. Put C's 1 over 2.5 on D.", to: { sU: log(2.5) } },
+      { say: "Move the hairline to the π mark on C. Every rule had one, because engineers needed it all the time.", to: { cU: log(2.5) + log(Math.PI) } },
+      { say: "D reads about 7.85. So the rim is 7.85 metres." },
+    ]},
+    { name: "1 ÷ 8", steps: [
+      { say: "CI is C running backwards, in red. Put the hairline on 8 on CI.", to: { sU: 0, cU: 1 - log(8) } },
+      { say: "Read C under the same hairline: 1.25. So 1/8 is 0.125, and again the decimal point is yours." },
+    ]},
+  ];
+
+  const box = document.getElementById("lessons"), say = document.getElementById("say"), next = document.getElementById("next");
+  let cur = null, i = 0;
+  const buttons = lessons.map((l, k) => {
+    const b = document.createElement("button"); b.textContent = l.name;
+    b.onclick = () => start(k); box.appendChild(b); return b;
+  });
+  function start(k) { cur = lessons[k]; i = 0; buttons.forEach((b, j) => b.classList.toggle("on", j === k)); show(); }
+  function show() {
+    const s = cur.steps[i];
+    say.textContent = s.say;
+    if (s.to) moveTo(s.to);
+    next.hidden = i >= cur.steps.length - 1;
+  }
+  next.onclick = () => { if (cur && i < cur.steps.length - 1) { i++; show(); } };
+  window.__stopLesson = () => {
+    if (!cur) return;
+    cur = null; buttons.forEach((b) => b.classList.remove("on")); next.hidden = true;
+    say.textContent = "Your turn. Drag freely. Pick a lesson again whenever you like.";
+  };
+})();
+</script>
+</body>
+</html>
