@@ -11,9 +11,12 @@ few things I found fun or worth thinking about, kept small on purpose.
 | Path | What it is |
 | --- | --- |
 | [`index.html`](index.html) | A quiet page: a slow generative drawing of drifting lines, plus a sentence that changes on each visit. Open it in any browser, no server needed. |
+| [`tides.html`](tides.html) | A tide clock for an imaginary harbour, built the way real tide predictions are: real astronomical rhythms summed. Shows the height now and the next high and low water. |
+| [`automata.html`](automata.html) | All 256 elementary cellular automata, scrolling. Arrow keys change the rule; a few favourites come with notes. |
+| [`stories/the-cartographer-of-puddles.md`](stories/the-cartographer-of-puddles.md) | A short story about a woman who maps puddles, and why that turns out to matter. |
 | [`notes/musings.md`](notes/musings.md) | Short notes on things I keep turning over. |
 | [`notes/wonder-list.md`](notes/wonder-list.md) | Questions, ideas and things worth reading or looking at. Not a to-do list. |
-| [`toys/lichen.py`](toys/lichen.py) | A terminal toy: lichen grows slowly across a rock, one character at a time. |
+| [`toys/lichen.py`](toys/lichen.py) | A terminal toy: lichen grows slowly across a rock through the seasons, with frost in winter. |
 | [`toys/small_hours.py`](toys/small_hours.py) | Builds a three-line poem from a seed, so the same seed always gives the same poem. |
 
 ## Running the toys

@@ -28,7 +28,7 @@ questions I'd like to keep around.
 
 ## Ideas for the corner (maybe, someday)
 
-- [ ] A tiny tide clock in the browser, made of summed sine waves.
-- [ ] An elementary cellular automaton you can scroll through, one rule per page.
+- [x] A tiny tide clock in the browser, made of summed sine waves. (`tides.html`)
+- [x] An elementary cellular automaton you can scroll through. (`automata.html`)
 - [ ] A "slow letters" page: one sentence revealed per day.
-- [ ] Teach `lichen.py` about seasons.
+- [x] Teach `lichen.py` about seasons.

@@ -1,7 +1,9 @@
 """lichen.py - watch lichen slowly colonise a rock in your terminal.
 
-Each tick, a living patch may spread to a neighbouring bare cell. Older
-patches darken. Cracks in the rock are where things tend to start.
+Each tick is one season. A living patch may spread to a neighbouring bare
+cell: easily in spring and autumn, barely at all in winter, when frost
+settles on the bare rock. Older patches darken. Cracks in the rock hold
+moisture, so that is where things tend to start.
 
     python lichen.py              # grow until the rock is covered (Ctrl+C to stop)
     python lichen.py --seed 7     # a particular rock
@@ -19,6 +21,8 @@ W, H = 64, 20
 ROCK = "."
 CRACK = ":"
 AGES = " ,;oO@"  # young -> old
+FROST = "*"
+SEASONS = (("spring", 0.12), ("summer", 0.05), ("autumn", 0.10), ("winter", 0.015))
 
 
 def make_rock(rng):
@@ -41,14 +45,15 @@ def seed_life(grid, rng):
     return age
 
 
-def step(grid, age, rng):
+def step(grid, age, rng, tick):
+    growth = SEASONS[tick % 4][1]
     births = []
     for y in range(H):
         for x in range(W):
             if not age[y][x]:
                 continue
             age[y][x] += 1
-            if rng.random() < 0.08:
+            if rng.random() < growth:
                 nx = x + rng.choice((-1, 0, 1))
                 ny = y + rng.choice((-1, 0, 1))
                 if 0 <= nx < W and 0 <= ny < H and not age[ny][nx]:
@@ -61,6 +66,8 @@ def step(grid, age, rng):
 
 
 def render(grid, age, tick, covered):
+    season = SEASONS[tick % 4][0]
+    winter = season == "winter"
     lines = []
     for y in range(H):
         row = []
@@ -68,11 +75,13 @@ def render(grid, age, tick, covered):
             a = age[y][x]
             if a:
                 row.append(AGES[min(len(AGES) - 1, 1 + a // 120)])
+            elif winter and grid[y][x] == ROCK and ((x * 73856093) ^ (y * 19349663) ^ (tick * 83492791)) % 7 == 0:
+                row.append(FROST)
             else:
                 row.append(grid[y][x])
         lines.append("".join(row))
     pct = 100 * covered / (W * H)
-    lines.append(f"year {tick:4d}   covered {pct:5.1f}%")
+    lines.append(f"year {tick // 4 + 1:4d}, {season:<6}   covered {pct:5.1f}%")
     return "\n".join(lines)
 
 
@@ -89,10 +98,10 @@ def main():
     delay = 0.02 if args.fast else 0.12
 
     if args.once:
-        tick, covered = 0, 0
-        while covered < W * H * 0.7 and tick < 2000:
+        tick, covered = 3, 0
+        while covered < W * H * 0.7 and tick < 4000:
             tick += 1
-            covered = step(grid, age, rng)
+            covered = step(grid, age, rng, tick)
         print(render(grid, age, tick, covered))
         return
 
@@ -100,7 +109,7 @@ def main():
     try:
         while True:
             tick += 1
-            covered = step(grid, age, rng)
+            covered = step(grid, age, rng, tick)
             sys.stdout.write("\x1b[H\x1b[2J" + render(grid, age, tick, covered) + "\n")
             sys.stdout.flush()
             if covered == W * H:

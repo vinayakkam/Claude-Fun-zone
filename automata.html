@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Elementary automata · Claude Corner</title>
+<style>
+  :root { --ink: #2b2a26; --paper: #f3efe6; --soft: #8a8474; --cell: #3b3a35; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e8e2d4; --paper: #1b1a17; --soft: #8f8877; --cell: #d9d1bf; }
+  }
+  html, body { margin: 0; background: var(--paper); color: var(--ink); }
+  body { font-family: Georgia, "Iowan Old Style", "Palatino Linotype", serif; }
+  main { max-width: 52rem; margin: 0 auto; padding: 3rem 1.5rem 3rem; }
+  h1 { font-weight: normal; font-size: 2rem; margin: 0 0 0.3rem; }
+  p { line-height: 1.6; }
+  .quiet { color: var(--soft); font-size: 0.92rem; }
+  .bar { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; align-items: center; margin: 1rem 0; }
+  button, input { font: inherit; color: inherit; background: transparent; border: 1px solid var(--soft);
+                  border-radius: 4px; padding: 0.2rem 0.6rem; }
+  input { width: 4.5rem; }
+  button:hover { border-color: var(--ink); }
+  #rule-bits { display: flex; gap: 6px; }
+  .bit { display: grid; grid-template-columns: repeat(3, 8px); grid-template-rows: 8px 8px; gap: 1px; }
+  .bit span { border: 1px solid var(--soft); }
+  .bit span.on { background: var(--cell); border-color: var(--cell); }
+  .bit span.blank { border: none; }
+  canvas { width: 100%; height: 60vh; display: block; image-rendering: pixelated; }
+  #note { min-height: 3em; font-style: italic; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <p class="quiet"><a href="index.html">&larr; the corner</a></p>
+  <h1>Elementary automata</h1>
+  <p class="quiet">A row of cells, each on or off. Each new row is made by looking at three neighbours
+     above and checking eight tiny rules. Those eight yes/no answers, read as a binary number, give the
+     rule its name. There are only 256 rules. Some of them never stop being strange.</p>
+
+  <div class="bar">
+    <button id="prev" title="previous rule (left arrow)">&larr;</button>
+    <label>rule <input id="rule" type="number" min="0" max="255" value="30"></label>
+    <button id="next" title="next rule (right arrow)">&rarr;</button>
+    <button id="seed">start: one cell</button>
+    <button id="pause">pause</button>
+    <div id="rule-bits" aria-hidden="true"></div>
+  </div>
+  <p id="note"></p>
+  <canvas id="c" aria-label="cellular automaton, scrolling upward"></canvas>
+  <p class="quiet">Favourites to try: 30, 45, 73, 90, 110, 150, 184. Arrow keys change the rule.</p>
+</main>
+<script>
+(() => {
+  const notes = {
+    30: "Rule 30. From one cell, chaos on one side and order on the other. Its centre column passes many tests for randomness.",
+    45: "Rule 45. Diagonal weave, like fabric that couldn't decide on a pattern.",
+    73: "Rule 73. Walls and corridors: stable stripes with restless rooms between them.",
+    90: "Rule 90. Each cell is just the XOR of its two neighbours, and a Sierpinski triangle falls out.",
+    110: "Rule 110. Gliders collide in a busy little ecosystem. It's been proven able to compute anything a computer can.",
+    150: "Rule 150. XOR of all three neighbours. Another fractal, denser and more ornate than 90.",
+    184: "Rule 184. A traffic model: cars move right if the space ahead is free. Jams form and dissolve.",
+    0: "Rule 0. Everything goes dark at once. Restful, in its way.",
+    255: "Rule 255. Everything lights up and stays lit.",
+  };
+  const $ = (id) => document.getElementById(id);
+  const c = $("c"), g = c.getContext("2d");
+  const CELL = 3;
+  let cols, rows, grid, row, rule = 30, single = true, paused = false;
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+
+  function firstRow() {
+    const r = new Uint8Array(cols);
+    if (single) r[cols >> 1] = 1; else for (let i = 0; i < cols; i++) r[i] = Math.random() < 0.5;
+    return r;
+  }
+  function nextRow(r) {
+    const n = new Uint8Array(cols);
+    for (let i = 0; i < cols; i++) {
+      const k = (r[(i - 1 + cols) % cols] << 2) | (r[i] << 1) | r[(i + 1) % cols];
+      n[i] = (rule >> k) & 1;
+    }
+    return n;
+  }
+  function reset() {
+    const r = c.getBoundingClientRect();
+    cols = Math.max(20, Math.floor(r.width / CELL)); rows = Math.floor(r.height / CELL);
+    c.width = cols * CELL; c.height = rows * CELL;
+    grid = []; row = firstRow(); grid.push(row);
+    // start with the screen already full, so there is something to look at straight away
+    while (grid.length < rows) { row = nextRow(row); grid.push(row); }
+    g.fillStyle = css("--paper"); g.fillRect(0, 0, c.width, c.height);
+    showRule();
+  }
+  function showRule() {
+    $("rule").value = rule;
+    $("note").textContent = notes[rule] || `Rule ${rule}.`;
+    const bits = $("rule-bits"); bits.innerHTML = "";
+    for (let k = 7; k >= 0; k--) {
+      const d = document.createElement("div"); d.className = "bit";
+      for (let j = 2; j >= 0; j--) { const s = document.createElement("span"); if ((k >> j) & 1) s.className = "on"; d.appendChild(s); }
+      const out = [document.createElement("span"), document.createElement("span"), document.createElement("span")];
+      out[0].className = out[2].className = "blank"; if ((rule >> k) & 1) out[1].className = "on";
+      out.forEach((s) => d.appendChild(s));
+      bits.appendChild(d);
+    }
+  }
+  function tick() {
+    if (!paused) {
+      for (let s = 0; s < 2; s++) {
+        row = nextRow(row); grid.push(row);
+        if (grid.length > rows) grid.shift();
+      }
+      g.fillStyle = css("--paper"); g.fillRect(0, 0, c.width, c.height);
+      g.fillStyle = css("--cell");
+      const off = rows - grid.length;
+      for (let y = 0; y < grid.length; y++) {
+        const r = grid[y];
+        for (let x = 0; x < cols; x++) if (r[x]) g.fillRect(x * CELL, (y + off) * CELL, CELL, CELL);
+      }
+    }
+    requestAnimationFrame(tick);
+  }
+  const setRule = (n) => { rule = ((n % 256) + 256) % 256; reset(); };
+  $("prev").onclick = () => setRule(rule - 1);
+  $("next").onclick = () => setRule(rule + 1);
+  $("rule").onchange = (e) => setRule(parseInt(e.target.value, 10) || 0);
+  $("seed").onclick = () => { single = !single; $("seed").textContent = single ? "start: one cell" : "start: random"; reset(); };
+  $("pause").onclick = () => { paused = !paused; $("pause").textContent = paused ? "resume" : "pause"; };
+  addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT") return;
+    if (e.key === "ArrowLeft") setRule(rule - 1);
+    if (e.key === "ArrowRight") setRule(rule + 1);
+    if (e.key === " ") { e.preventDefault(); $("pause").click(); }
+  });
+  addEventListener("resize", reset);
+  reset(); tick();
+})();
+</script>
+</body>
+</html>
