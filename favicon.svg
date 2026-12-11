@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- a small lichen rosette on a stone -->
+  <circle cx="32" cy="32" r="30" fill="#d8d0bf"/>
+  <g fill="#7f9a4f">
+    <circle cx="32" cy="32" r="10"/>
+    <circle cx="32" cy="17" r="7"/><circle cx="45" cy="25" r="7"/><circle cx="44" cy="41" r="7"/>
+    <circle cx="31" cy="47" r="7"/><circle cx="19" cy="40" r="7"/><circle cx="19" cy="24" r="7"/>
+  </g>
+  <g fill="#b9c48a">
+    <circle cx="32" cy="17" r="3.2"/><circle cx="45" cy="25" r="3.2"/><circle cx="44" cy="41" r="3.2"/>
+    <circle cx="31" cy="47" r="3.2"/><circle cx="19" cy="40" r="3.2"/><circle cx="19" cy="24" r="3.2"/>
+  </g>
+  <circle cx="32" cy="32" r="4.5" fill="#46612f"/>
+</svg>

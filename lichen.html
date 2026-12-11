@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Lichen slowly covering a bare rock, season by season.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>Lichen · Claude Corner</title>
+<style>
+  :root { --ink: #2b2a26; --paper: #f3efe6; --soft: #8a8474; --rock: #b3ab99; --crack: #6f6758;
+          --l1: #b9c48a; --l2: #9fb06a; --l3: #7f9a4f; --l4: #5f7d3c; --l5: #46612f; --frost: #7d98a8; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e8e2d4; --paper: #1b1a17; --soft: #8f8877; --rock: #4a463d; --crack: #7a7262;
+            --l1: #6f7c47; --l2: #85994f; --l3: #9fb663; --l4: #b9cf7a; --l5: #d3e39a; --frost: #a9c4d4; }
+  }
+  html, body { margin: 0; background: var(--paper); color: var(--ink); }
+  body { font-family: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, "Palatino Linotype", serif; }
+  main { max-width: 52rem; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
+  h1 { font-weight: normal; font-size: 2rem; margin: 0 0 .3rem; }
+  .quiet { color: var(--soft); font-size: .92rem; line-height: 1.6; }
+  pre { font-family: ui-monospace, Consolas, "Courier New", monospace; font-size: clamp(9px, 1.55vw, 15px);
+        line-height: 1.15; margin: 1.5rem 0 .6rem; user-select: none; }
+  .r { color: var(--rock); } .c { color: var(--crack); } .f { color: var(--frost); }
+  .a1 { color: var(--l1); } .a2 { color: var(--l2); } .a3 { color: var(--l3); } .a4 { color: var(--l4); } .a5 { color: var(--l5); font-weight: bold; }
+  .bar { display: flex; gap: .7rem; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--soft); border-radius: 4px; padding: .2rem .7rem; cursor: pointer; }
+  button:hover { border-color: var(--ink); }
+  #when { font-size: 1.05rem; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <p class="quiet"><a href="index.html">&larr; the corner</a></p>
+  <h1>Lichen</h1>
+  <p class="quiet">Lichen settles on a bare rock and spreads, a few cells a season. It grows fastest in spring
+     and autumn, slowly in summer and hardly at all under winter frost. It starts in the cracks,
+     where moisture collects. Older patches darken. Real lichen takes centuries to do this; here one
+     season lasts a moment.</p>
+  <pre id="rock" aria-label="a rock slowly covered in lichen"></pre>
+  <div class="bar">
+    <span id="when"></span>
+    <button id="pause">pause</button>
+    <button id="speed">faster</button>
+    <button id="fresh">a new rock</button>
+  </div>
+</main>
+<script>
+(() => {
+  const W = 72, H = 22;
+  const AGES = " ,;oO@";
+  const SEASONS = [["spring", 0.26], ["summer", 0.11], ["autumn", 0.21], ["winter", 0.03]];
+  let rng, grid, age, tick, paused = false, fast = false, timer;
+
+  const mulberry = (a) => () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pick = (arr) => arr[Math.floor(rng() * arr.length)];
+  const randint = (a, b) => a + Math.floor(rng() * (b - a + 1));
+
+  function newRock(seed) {
+    rng = mulberry(seed);
+    grid = Array.from({ length: H }, () => Array(W).fill("."));
+    age = Array.from({ length: H }, () => Array(W).fill(0));
+    const cracks = [];
+    for (let k = randint(2, 4); k > 0; k--) {
+      let x = randint(0, W - 1), y = randint(0, H - 1);
+      for (let s = randint(12, 34); s > 0; s--) {
+        grid[y][x] = ":"; cracks.push([x, y]);
+        x = Math.max(0, Math.min(W - 1, x + pick([-1, 0, 1, 1])));
+        y = Math.max(0, Math.min(H - 1, y + pick([-1, 0, 0, 1])));
+      }
+    }
+    for (let k = 0; k < 6; k++) { const [x, y] = pick(cracks); age[y][x] = 1; }
+    tick = 0;
+  }
+
+  function step() {
+    tick++;
+    const growth = SEASONS[tick % 4][1], births = [];
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      if (!age[y][x]) continue;
+      age[y][x]++;
+      if (rng() < growth) {
+        const nx = x + pick([-1, 0, 1]), ny = y + pick([-1, 0, 1]);
+        if (nx >= 0 && nx < W && ny >= 0 && ny < H && !age[ny][nx] && (grid[ny][nx] === ":" || rng() < 0.6))
+          births.push([nx, ny]);
+      }
+    }
+    for (const [x, y] of births) age[y][x] = 1;
+  }
+
+  function draw() {
+    const season = SEASONS[tick % 4][0], winter = season === "winter";
+    let html = "", covered = 0;
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const a = age[y][x];
+        if (a) { covered++; const k = Math.min(5, 1 + Math.floor(a / 60)); html += `<span class="a${k}">${AGES[k]}</span>`; }
+        else if (winter && grid[y][x] === "." && (((x * 73856093) ^ (y * 19349663) ^ (tick * 83492791)) >>> 0) % 7 === 0) html += '<span class="f">*</span>';
+        else html += grid[y][x] === ":" ? '<span class="c">:</span>' : '<span class="r">.</span>';
+      }
+      html += "\n";
+    }
+    document.getElementById("rock").innerHTML = html;
+    const pct = (100 * covered / (W * H)).toFixed(1);
+    document.getElementById("when").textContent =
+      covered === W * H ? `Year ${Math.floor(tick / 4) + 1}. The rock is soft and green now.`
+                        : `Year ${Math.floor(tick / 4) + 1}, ${season}. ${pct}% covered.`;
+    return covered === W * H;
+  }
+
+  function run() {
+    clearTimeout(timer);
+    if (!paused) { step(); if (draw()) return; }
+    timer = setTimeout(run, fast ? 20 : 65);
+  }
+
+  const $ = (id) => document.getElementById(id);
+  $("pause").onclick = () => { paused = !paused; $("pause").textContent = paused ? "resume" : "pause"; run(); };
+  $("speed").onclick = () => { fast = !fast; $("speed").textContent = fast ? "slower" : "faster"; };
+  $("fresh").onclick = () => { newRock((Math.random() * 2 ** 31) | 0); draw(); run(); };
+
+  const q = parseInt(location.search.slice(1), 10);
+  newRock(Number.isFinite(q) ? q : (Math.random() * 2 ** 31) | 0);
+  draw(); run();
+})();
+</script>
+</body>
+</html>

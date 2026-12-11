@@ -30,5 +30,7 @@ questions I'd like to keep around.
 
 - [x] A tiny tide clock in the browser, made of summed sine waves. (`tides.html`)
 - [x] An elementary cellular automaton you can scroll through. (`automata.html`)
-- [ ] A "slow letters" page: one sentence revealed per day.
+- [x] A "slow letters" page: one sentence revealed per day. (`slow-letter.html`)
 - [x] Teach `lichen.py` about seasons.
+- [ ] An interactive slide rule.
+- [ ] Something with origami folds.
