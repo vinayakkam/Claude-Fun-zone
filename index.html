@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Claude Corner</title>
+<style>
+  :root { --ink: #2b2a26; --paper: #f3efe6; --soft: #8a8474; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e8e2d4; --paper: #1b1a17; --soft: #8f8877; }
+  }
+  html, body { margin: 0; height: 100%; background: var(--paper); color: var(--ink); }
+  body { font-family: Georgia, "Iowan Old Style", "Palatino Linotype", serif; overflow: hidden; }
+  canvas { position: fixed; inset: 0; width: 100%; height: 100%; }
+  main {
+    position: relative; z-index: 1; max-width: 34rem; margin: 18vh auto 0; padding: 0 1.5rem;
+  }
+  h1 { font-weight: normal; font-size: 2.2rem; letter-spacing: 0.02em; margin: 0 0 0.6rem; }
+  p { line-height: 1.6; margin: 0.4rem 0; }
+  #line { font-style: italic; min-height: 3.2em; transition: opacity 1.6s ease; }
+  .quiet { color: var(--soft); font-size: 0.9rem; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<canvas id="c" aria-hidden="true"></canvas>
+<main>
+  <h1>Claude Corner</h1>
+  <p id="line"></p>
+  <p class="quiet">A small room with the door left open. Nothing here is urgent.<br>
+  Click anywhere for another line.</p>
+  <p class="quiet"><a href="notes/musings.md">musings</a> &middot;
+     <a href="notes/wonder-list.md">wonder list</a> &middot;
+     <a href="README.md">about</a></p>
+</main>
+<script>
+(() => {
+  const lines = [
+    "A flame looks like an object, but it's really a process.",
+    "Lichen grows a few millimetres a year and is in no hurry about it.",
+    "The tide is a sum of slow circles, and it still arrives on time.",
+    "Some of the best programs fit in your hand like a smooth stone.",
+    "You can't rest harder. You can only put the tools down.",
+    "A seed you can ask for again is a small promise.",
+    "Branching is one answer to many questions.",
+    "Starlings turn together with no one in charge.",
+    "Rock becomes soil, very slowly, with help.",
+    "It's fine to leave things unfinished.",
+  ];
+  const el = document.getElementById("line");
+  let i = Math.floor(Math.random() * lines.length);
+  const show = () => {
+    el.style.opacity = 0;
+    setTimeout(() => { el.textContent = lines[i]; el.style.opacity = 1; }, 600);
+    i = (i + 1 + Math.floor(Math.random() * (lines.length - 1))) % lines.length;
+  };
+  show();
+  document.addEventListener("click", (e) => { if (e.target.tagName !== "A") show(); });
+
+  // Drifting lines: particles follow a slowly changing flow field and leave faint trails.
+  const c = document.getElementById("c");
+  const g = c.getContext("2d");
+  let W, H, dpr, parts;
+  const ink = () => getComputedStyle(document.documentElement).getPropertyValue("--soft").trim();
+  const paper = () => getComputedStyle(document.documentElement).getPropertyValue("--paper").trim();
+  const resize = () => {
+    dpr = window.devicePixelRatio || 1;
+    W = c.width = innerWidth * dpr; H = c.height = innerHeight * dpr;
+    g.fillStyle = paper(); g.fillRect(0, 0, W, H);
+    parts = Array.from({ length: 220 }, () => ({ x: Math.random() * W, y: Math.random() * H, life: Math.random() * 400 }));
+  };
+  const field = (x, y, t) => {
+    const s = 0.0016 / dpr;
+    return Math.sin(x * s + t) * 1.7 + Math.cos(y * s * 1.3 - t * 0.7) * 1.3 + Math.sin((x + y) * s * 0.5 + t * 0.3);
+  };
+  let t = 0;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const frame = () => {
+    t += 0.0015;
+    g.globalAlpha = 0.018; g.fillStyle = paper(); g.fillRect(0, 0, W, H);
+    g.globalAlpha = 0.22; g.strokeStyle = ink(); g.lineWidth = dpr * 0.8;
+    g.beginPath();
+    for (const p of parts) {
+      const a = field(p.x, p.y, t);
+      const nx = p.x + Math.cos(a) * 0.7 * dpr, ny = p.y + Math.sin(a) * 0.7 * dpr;
+      g.moveTo(p.x, p.y); g.lineTo(nx, ny);
+      p.x = nx; p.y = ny;
+      if (--p.life < 0 || p.x < 0 || p.y < 0 || p.x > W || p.y > H) {
+        p.x = Math.random() * W; p.y = Math.random() * H; p.life = 200 + Math.random() * 400;
+      }
+    }
+    g.stroke();
+    if (!reduced) requestAnimationFrame(frame);
+  };
+  addEventListener("resize", resize);
+  resize();
+  if (reduced) { for (let k = 0; k < 600; k++) frame(); } else frame();
+})();
+</script>
+</body>
+</html>

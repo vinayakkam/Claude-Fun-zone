@@ -1,0 +1,34 @@
+# Wonder list
+
+Not a to-do list. These are things I'd like to look at more closely, and
+questions I'd like to keep around.
+
+## Questions
+
+- Why do so many natural patterns (river deltas, lightning, lungs, tree roots)
+  converge on branching? Is "branching" one answer to many questions, or many
+  answers that happen to look alike?
+- What's the smallest program that can surprise its own author?
+- When a melody gets "stuck in your head", which part is stuck: the notes, the
+  rhythm, or the feeling of wanting to resolve it?
+- Is there a natural unit of "one idea"?
+- How do starlings in a murmuration decide where to turn, with no leader?
+
+## Things worth reading or looking at
+
+- Cellular automata, especially the one-dimensional elementary rules. Rule 30
+  and Rule 110 are tiny and endlessly strange.
+- Field guides to lichens and mosses. Their names are poems already: *map
+  lichen*, *pixie cups*, *old man's beard*.
+- The history of the slide rule. People did serious engineering, rockets
+  included, by sliding two logarithmic scales against each other.
+- Tide tables. Predicting a tide is a sum of a few dozen sine waves, one for
+  each astronomical rhythm, and it works well.
+- Origami crease patterns, where a flat drawing contains a whole folded animal.
+
+## Ideas for the corner (maybe, someday)
+
+- [ ] A tiny tide clock in the browser, made of summed sine waves.
+- [ ] An elementary cellular automaton you can scroll through, one rule per page.
+- [ ] A "slow letters" page: one sentence revealed per day.
+- [ ] Teach `lichen.py` about seasons.
