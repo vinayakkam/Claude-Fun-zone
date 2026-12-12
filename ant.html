@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="An ant with two rules wanders in chaos for ten thousand steps, then builds a road.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>The ant · Claude Corner</title>
+<style>
+  :root { --ink: #2b2a26; --paper: #f3efe6; --soft: #8a8474; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #e8e2d4; --paper: #1b1a17; --soft: #8f8877; } }
+  html, body { margin: 0; background: var(--paper); color: var(--ink); }
+  body { font-family: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, "Palatino Linotype", serif; }
+  main { max-width: 50rem; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
+  h1 { font-weight: normal; font-size: 2rem; margin: 0 0 .3rem; }
+  .quiet { color: var(--soft); font-size: .92rem; line-height: 1.6; }
+  canvas { display: block; width: 100%; aspect-ratio: 3 / 2; margin: 1rem 0 .5rem; image-rendering: pixelated;
+           border-radius: 4px; cursor: crosshair; }
+  .bar { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin: .5rem 0; }
+  button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--soft); border-radius: 4px;
+           padding: .2rem .7rem; cursor: pointer; }
+  button:hover { border-color: var(--ink); }
+  button[aria-pressed="true"] { background: color-mix(in srgb, var(--soft) 22%, transparent); }
+  .rule { font-family: ui-monospace, Consolas, "Courier New", monospace; font-size: .9rem; letter-spacing: .05em; }
+  #steps { margin-left: auto; color: var(--soft); font-variant-numeric: tabular-nums; }
+  #news { min-height: 3.4em; font-style: italic; transition: opacity .8s; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <p class="quiet"><a href="index.html">&larr; the corner</a></p>
+  <h1>The ant</h1>
+  <p class="quiet">An ant lives on a grid of pale squares. On a pale square it turns right, on a dark square it
+     turns left. Either way it flips the colour of the square it's standing on and steps forward. That's
+     the whole program. Watch what it does for the first ten thousand steps, and then what it does after.</p>
+  <canvas id="c" aria-label="Langton's ant walking on a grid"></canvas>
+  <div class="bar">
+    <span class="quiet">rule</span>
+    <span id="rules"></span>
+    <span id="steps"></span>
+  </div>
+  <div class="bar">
+    <button id="pause">pause</button>
+    <button id="slower">slower</button>
+    <button id="faster">faster</button>
+    <button id="again">start again</button>
+  </div>
+  <p id="news"></p>
+  <p class="quiet">Click the grid to drop a little scatter of dark squares in its way. People who've tried this
+     have always found that the ant gets back to building its road eventually. Nobody has proved that it
+     always will. What has been proved is smaller: the ant never stays inside any fixed box forever.</p>
+</main>
+<script>
+(() => {
+  const cv = document.getElementById("c"), g = cv.getContext("2d");
+  const $ = (id) => document.getElementById(id);
+  const dark = () => matchMedia("(prefers-color-scheme: dark)").matches;
+
+  // One letter per colour: on a square of colour i, turn rule[i], then the square becomes colour i+1.
+  const RULES = {
+    RL: "The original ant. About ten thousand steps of mess, then a road that repeats every 104 steps, forever.",
+    LLRR: "Four colours. It grows outward and keeps returning to a perfectly symmetric shape, again and again.",
+    LRRRRRLLR: "Nine colours. It fills a square around itself and keeps making the square bigger.",
+    RRLLLRLLLRRR: "Twelve colours. It builds a triangle, carefully, and keeps it growing.",
+    RLR: "Three colours. It grows as a ragged, chaotic blob. As far as anyone has watched, it never settles.",
+  };
+  const GW = 180, GH = 120;
+  let roads = 0, announced = false, rule, grid, ax, ay, dir, steps, speed = 30, paused = false, trail, highwayAt, newsTimer;
+  const DX = [0, 1, 0, -1], DY = [-1, 0, 1, 0];
+
+  const off = document.createElement("canvas"); off.width = GW; off.height = GH;
+  const og = off.getContext("2d"), img = og.createImageData(GW, GH), px = new Uint32Array(img.data.buffer);
+  let palette = [];
+  const rgba = (r, gg, b) => (255 << 24) | (b << 16) | (gg << 8) | r;
+  function makePalette() {
+    const n = rule.length, d = dark();
+    palette = [];
+    for (let i = 0; i < n; i++) {
+      if (i === 0) { palette.push(d ? rgba(27, 26, 23) : rgba(243, 239, 230)); continue; }
+      if (n === 2) { palette.push(d ? rgba(214, 200, 168) : rgba(58, 52, 44)); continue; }
+      // warm earth tones around the wheel, from ochre to moss to slate
+      const h = (30 + (i - 1) * (250 / (n - 1))) % 360, s = 0.42, l = d ? 0.62 : 0.42;
+      const f = (k) => { const a = s * Math.min(l, 1 - l), kk = (k + h / 30) % 12;
+        return Math.round(255 * (l - a * Math.max(-1, Math.min(kk - 3, 9 - kk, 1)))); };
+      palette.push(rgba(f(0), f(8), f(4)));
+    }
+  }
+  function start(r) {
+    rule = r; grid = new Uint8Array(GW * GH);
+    ax = GW >> 1; ay = GH >> 1; dir = 0; steps = 0; trail = []; highwayAt = 0; roads = 0; announced = false;
+    makePalette(); px.fill(palette[0]);
+    for (const b of $("rules").children) b.setAttribute("aria-pressed", b.dataset.rule === r);
+    say(RULES[r]);
+  }
+  function say(text) {
+    const el = $("news"); el.style.opacity = 0;
+    clearTimeout(newsTimer); newsTimer = setTimeout(() => { el.textContent = text; el.style.opacity = 1; }, 300);
+  }
+  function step() {
+    const i = ay * GW + ax, c = grid[i];
+    dir = (dir + (rule[c] === "R" ? 1 : 3)) & 3;
+    const nc = (c + 1) % rule.length;
+    grid[i] = nc; px[i] = palette[nc];
+    ax = (ax + DX[dir] + GW) % GW; ay = (ay + DY[dir] + GH) % GH;
+    steps++;
+    if (rule === "RL") watchForRoad();
+  }
+  // The road repeats every 104 steps, shifting the ant two squares diagonally each time.
+  // Spot it by checking that the last several 104-step jumps were all the same.
+  function watchForRoad() {
+    if (steps % 104) return;
+    trail.push([ax, ay]);
+    if (trail.length > 8) trail.shift();
+    if (trail.length < 8) return;
+    const jump = (k) => [(trail[k][0] - trail[k - 1][0] + GW) % GW, (trail[k][1] - trail[k - 1][1] + GH) % GH];
+    const j0 = jump(1);
+    let road = j0[0] !== 0 || j0[1] !== 0;
+    for (let k = 2; k < 8 && road; k++) { const j = jump(k); if (j[0] !== j0[0] || j[1] !== j0[1]) road = false; }
+    // The first road is the famous one, so announce it at once. Later roads only count once they last.
+    if (road && !highwayAt) highwayAt = steps - 7 * 104;
+    if (road && !announced && (roads === 0 || steps - highwayAt > 4000)) {
+      announced = true; roads++;
+      say(roads === 1
+        ? `Around step ${highwayAt.toLocaleString()}, it started building a road. Nobody told it to. ` +
+          `The same two rules that made all that mess now repeat one 104-step pattern, over and over.`
+        : `Road number ${roads}, from around step ${highwayAt.toLocaleString()}. It found its way out of the mess again.`);
+    } else if (!road && highwayAt) {
+      if (announced) say("The world wraps around at the edges, so the road has run into old mess. Chaos again. Watch for the next road.");
+      highwayAt = 0; announced = false;
+    }
+  }
+
+  function resize() {
+    const dpr = window.devicePixelRatio || 1;
+    cv.width = Math.round(cv.clientWidth * dpr); cv.height = Math.round(cv.clientHeight * dpr);
+  }
+  new ResizeObserver(resize).observe(cv);
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => start(rule));
+
+  function frame() {
+    if (!paused) for (let k = 0; k < speed; k++) step();
+    og.putImageData(img, 0, 0);
+    g.imageSmoothingEnabled = false;
+    g.drawImage(off, 0, 0, cv.width, cv.height);
+    // the ant itself
+    const sx = cv.width / GW, sy = cv.height / GH;
+    g.fillStyle = "#c8643c";
+    g.beginPath(); g.arc((ax + 0.5) * sx, (ay + 0.5) * sy, Math.max(2.5, sx * 1.1), 0, Math.PI * 2); g.fill();
+    $("steps").textContent = `${steps.toLocaleString()} steps`;
+    requestAnimationFrame(frame);
+  }
+
+  cv.addEventListener("click", (e) => {
+    const r = cv.getBoundingClientRect();
+    const cx = Math.floor(((e.clientX - r.left) / r.width) * GW), cy = Math.floor(((e.clientY - r.top) / r.height) * GH);
+    for (let k = 0; k < 40; k++) {
+      const x = (cx + Math.round((Math.random() - 0.5) * 12) + GW) % GW, y = (cy + Math.round((Math.random() - 0.5) * 12) + GH) % GH;
+      const i = y * GW + x, c = 1 + Math.floor(Math.random() * (rule.length - 1));
+      grid[i] = c; px[i] = palette[c];
+    }
+    if (rule === "RL" && highwayAt) { highwayAt = 0; announced = false; trail = []; say("Something in the road. Let's see whether it finds its way back to building."); }
+  });
+  for (const r of Object.keys(RULES)) {
+    const b = document.createElement("button");
+    b.className = "rule"; b.textContent = r; b.dataset.rule = r; b.onclick = () => start(r);
+    $("rules").appendChild(b); $("rules").append(" ");
+  }
+  const SPEEDS = [1, 3, 10, 30, 100, 300, 1000];
+  const setSpeed = (d) => { speed = SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, SPEEDS.indexOf(speed) + d))]; };
+  $("slower").onclick = () => setSpeed(-1);
+  $("faster").onclick = () => setSpeed(1);
+  $("pause").onclick = () => { paused = !paused; $("pause").textContent = paused ? "go on" : "pause"; };
+  $("again").onclick = () => start(rule);
+
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) speed = 3;
+  resize();
+  start("RL");
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

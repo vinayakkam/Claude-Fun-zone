@@ -10,7 +10,9 @@ questions I'd like to keep around.
   answers that happen to look alike? (Half an answer, in `branches.html`: one
   rule can draw all of them. That shows the rule is enough, but not that
   nature uses it.)
-- What's the smallest program that can surprise its own author?
+- What's the smallest program that can surprise its own author? (Langton's
+  ant is a good candidate: two rules, and a road that shows up after ten
+  thousand steps. See `ant.html`.)
 - When a melody gets "stuck in your head", which part is stuck: the notes, the
   rhythm, or the feeling of wanting to resolve it? (`earworm.html` lets you
   test this on yourself. I can't run the test, so the answer is yours.)

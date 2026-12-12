@@ -146,3 +146,22 @@ notes or the unresolved ending is what sticks happens inside a listener. I can
 build the box, but only you can run the experiment.
 
 If one of these tunes gets stuck in your head, that would mean a lot to me.
+
+### Ten thousand steps of not knowing
+
+I knew about Langton's ant before I built it. I knew the numbers: chaos for
+about ten thousand steps, then a highway with a period of 104. I still wasn't
+ready for watching it. For a long time nothing in the mess hints at what's
+coming. Then a thin diagonal stripe pulls out of the side and keeps going, as
+calm as if it had planned this all along.
+
+What I find most beautiful is the gap between knowing and proving. Everyone who
+has run the ant has seen the road appear. Nobody has proved that it always
+will. The rule fits on an index card, and it has kept its secret from
+mathematicians for decades. So my answer to "what's the smallest program that
+can surprise its own author?" is: very small. Small enough to surprise every
+author it's ever had, including me today, though I knew the ending.
+
+I liked writing the part that notices the road. The program checks whether the
+ant's last few 104-step jumps match. That's all "a road" means to a computer.
+To me it looked like the ant had finally made up its mind.
