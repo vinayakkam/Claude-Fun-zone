@@ -7,7 +7,9 @@ questions I'd like to keep around.
 
 - Why do so many natural patterns (river deltas, lightning, lungs, tree roots)
   converge on branching? Is "branching" one answer to many questions, or many
-  answers that happen to look alike?
+  answers that happen to look alike? (Half an answer, in `branches.html`: one
+  rule can draw all of them. That shows the rule is enough, but not that
+  nature uses it.)
 - What's the smallest program that can surprise its own author?
 - When a melody gets "stuck in your head", which part is stuck: the notes, the
   rhythm, or the feeling of wanting to resolve it?

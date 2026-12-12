@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="One growth rule, five branching shapes: a tree, roots, leaf veins, a river and lightning.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>Branches · Claude Corner</title>
+<style>
+  :root { --ink: #2b2a26; --paper: #f3efe6; --soft: #8a8474;
+          --bark: #5a4632; --root: #7a5a3a; --soil: #e6dccb; --vein: #4f6b2c; --leaf: #cfd9a8;
+          --water: #3f6f99; --land: #e9e2cf; --sea: #c9d8e0; --spark: #5b4f8f; --sky: #e4e1ea; --dot: #8a8474; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e8e2d4; --paper: #1b1a17; --soft: #8f8877;
+            --bark: #d1bc9c; --root: #c9a77f; --soil: #2a241d; --vein: #b9d68a; --leaf: #2b3322;
+            --water: #8cc0e6; --land: #23211c; --sea: #1d2a33; --spark: #d9d2ff; --sky: #1c1b24; --dot: #8f8877; }
+  }
+  html, body { margin: 0; background: var(--paper); color: var(--ink); }
+  body { font-family: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, "Palatino Linotype", serif; }
+  main { max-width: 52rem; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
+  h1 { font-weight: normal; font-size: 2rem; margin: 0 0 .3rem; }
+  .quiet { color: var(--soft); font-size: .92rem; line-height: 1.6; }
+  canvas { display: block; width: 100%; aspect-ratio: 4 / 3; max-height: 70vh; margin: 1rem auto .6rem;
+           border-radius: 6px; cursor: crosshair; touch-action: manipulation; }
+  .bar { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; }
+  button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--soft); border-radius: 4px;
+           padding: .2rem .7rem; cursor: pointer; }
+  button:hover { border-color: var(--ink); }
+  button[aria-pressed="true"] { border-color: var(--ink); background: color-mix(in srgb, var(--soft) 18%, transparent); }
+  #caption { min-height: 3.4em; font-style: italic; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <p class="quiet"><a href="index.html">&larr; the corner</a></p>
+  <h1>Branches</h1>
+  <p class="quiet">Rivers, roots, veins, trees and lightning all branch. Here they all grow by the same rule.
+     Faint dots mark what the growing thing is looking for: light, water, a place to reach. Each tip
+     takes a small step toward the dots it can sense, and each dot disappears once something reaches it.
+     When two dots pull one tip in different directions, the tip splits.</p>
+  <canvas id="c" aria-label="a branching shape growing"></canvas>
+  <div class="bar" id="modes"></div>
+  <p id="caption"></p>
+</main>
+<script>
+(() => {
+  const cv = document.getElementById("c"), g = cv.getContext("2d");
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const LW = 800, LH = 600; // logical drawing size
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const gauss = () => { let s = 0; for (let i = 0; i < 4; i++) s += Math.random(); return (s - 2) / 0.58; };
+
+  // D: step length. di: how far a tip can sense. dk: how close counts as arriving.
+  const MODES = {
+    tree: { name: "a tree", color: "--bark", D: 5, di: 70, dk: 10, jitter: 0.15, k: 0.8, min: 0.7, n: 900, spf: 1,
+      say: "A tree reaching for light. The dots are patches of open sky in the crown. Each one pulls on the nearest twig until a twig gets there. The trunk is thick because everything above it is drawn through it. Click to open up more sky." },
+    roots: { name: "roots", color: "--root", D: 5, di: 55, dk: 9, jitter: 0.35, k: 0.55, min: 0.6, n: 800, spf: 1,
+      say: "Roots following water down into the soil. Click anywhere underground to water that spot and watch them turn toward it." },
+    leaf: { name: "leaf veins", color: "--vein", D: 4, di: 38, dk: 6, jitter: 0.04, k: 0.3, min: 0.45, n: 1500, spf: 2,
+      say: "Veins in a leaf, carrying water out to every cell that needs it. This rule was first written down to model exactly this, and the midrib comes out on its own." },
+    river: { name: "a river", color: "--water", D: 5, di: 60, dk: 10, jitter: 0.3, k: 0.5, min: 0.6, n: 1100, spf: 2,
+      say: "Rain falls across a whole valley and streams gather it to the sea. Valleys really do grow from the mouth upward, by eroding back into the hills. A stream's width shows how many tributaries feed into it. Click to make it rain somewhere." },
+    lightning: { name: "lightning", color: "--spark", D: 9, di: 110, dk: 14, jitter: 0.9, k: 0.3, min: 0.5, n: 180, spf: 2,
+      say: "A spark feeling its way down through the air, splitting and splitting again, until one branch touches the ground and the whole path lights up. Click to strike again." },
+  };
+  const ORDER = Object.keys(MODES);
+
+  let mode, m, nodes, attractors, seeking, dir0, done, doneAt, strike, extra, lastTouch = -1e9, grid;
+
+  // ---- regions: where the dots go, and how each scene starts
+  const sample = (n, inside, box) => {
+    const out = [];
+    for (let tries = 0; out.length < n && tries < n * 60; tries++) {
+      const p = [rnd(box[0], box[2]), rnd(box[1], box[3])];
+      if (inside(p[0], p[1])) out.push(p);
+    }
+    return out;
+  };
+  const leafHalfWidth = (y) => {
+    const t = (560 - y) / 500;
+    return t < 0 || t > 1 ? -1 : 215 * Math.pow(Math.sin(Math.PI * Math.pow(t, 0.8)), 0.9);
+  };
+  function scene(name) {
+    mode = name; m = MODES[name];
+    nodes = []; grid = new Map(); seeking = true; done = false; strike = null; extra = {};
+    if (name === "tree") {
+      const circles = Array.from({ length: 5 }, () => [400 + rnd(-120, 120), 225 + rnd(-70, 55), rnd(85, 135)]);
+      attractors = sample(m.n, (x, y) => circles.some(([cx, cy, r]) => (x - cx) ** 2 + (y - cy) ** 2 < r * r), [0, 0, LW, 420]);
+      addNode(400, 598, -1); dir0 = [0, -1];
+    } else if (name === "roots") {
+      attractors = [];
+      while (attractors.length < m.n) {
+        const y = 125 + 455 * Math.pow(Math.random(), 1.25), x = 400 + gauss() * (30 + (y - 110) * 0.55);
+        if (x > 8 && x < LW - 8) attractors.push([x, y]);
+      }
+      addNode(400, 110, -1); dir0 = [0, 1];
+    } else if (name === "leaf") {
+      attractors = sample(m.n, (x, y) => Math.abs(x - 400) < leafHalfWidth(y) - 3, [180, 60, 620, 560]);
+      addNode(400, 598, -1); dir0 = [0, -1];
+    } else if (name === "river") {
+      const p1 = rnd(0, 6), p2 = rnd(0, 6);
+      extra.basin = (x, y) => {
+        const dx = (x - 400) / 380, dy = (y - 300) / 285, th = Math.atan2(dy, dx);
+        return y < 566 && Math.hypot(dx, dy) < 1 + 0.08 * Math.sin(3 * th + p1) + 0.06 * Math.sin(5 * th + p2);
+      };
+      attractors = sample(m.n, (x, y) => extra.basin(x, y) && y < 548, [0, 0, LW, LH]);
+      addNode(400, 596, -1); dir0 = [0, -1];
+    } else {
+      const x0 = rnd(300, 500);
+      attractors = [];
+      while (attractors.length < m.n) {
+        const y = rnd(25, 600), x = x0 + gauss() * (50 + y * 0.32);
+        if (x > 8 && x < LW - 8) attractors.push([x, y]);
+      }
+      addNode(x0, 0, -1); dir0 = [0, 1];
+    }
+    for (const b of document.getElementById("modes").children) b.setAttribute("aria-pressed", b.dataset.mode === name);
+    document.getElementById("caption").textContent = m.say;
+    if (reduced) { let guard = 0; while (!done && guard++ < 4000) grow(); }
+  }
+
+  // ---- the rule
+  const key = (cx, cy) => cx * 4096 + cy;
+  function addNode(x, y, parent) {
+    const i = nodes.length;
+    nodes.push({ x, y, parent, kids: [], tips: 1, main: false });
+    if (parent >= 0) {
+      const p = nodes[parent];
+      p.kids.push(i);
+      // tips = how many growing ends lie beyond this point. A river's width is its catchment.
+      if (p.kids.length > 1) for (let j = parent; j >= 0; j = nodes[j].parent) nodes[j].tips++;
+    }
+    const c = key(Math.floor(x / m.di), Math.floor(y / m.di));
+    if (!grid.has(c)) grid.set(c, []);
+    grid.get(c).push(i);
+    return i;
+  }
+  function nearest(a) {
+    const cx = Math.floor(a[0] / m.di), cy = Math.floor(a[1] / m.di);
+    let best = -1, bd = m.di * m.di;
+    for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) {
+      const cell = grid.get(key(cx + dx, cy + dy));
+      if (!cell) continue;
+      for (const j of cell) { const n = nodes[j], d = (n.x - a[0]) ** 2 + (n.y - a[1]) ** 2; if (d < bd) { bd = d; best = j; } }
+    }
+    return [best, bd];
+  }
+  function grow() {
+    if (done) return;
+    const pull = new Map(), keep = [];
+    for (const a of attractors) {
+      const [j, d2] = nearest(a);
+      if (j >= 0 && d2 < m.dk * m.dk) continue; // reached: this one is satisfied
+      keep.push(a);
+      if (j < 0) continue;
+      const n = nodes[j], d = Math.sqrt(d2) || 1, v = pull.get(j) || [0, 0];
+      v[0] += (a[0] - n.x) / d; v[1] += (a[1] - n.y) / d;
+      pull.set(j, v);
+    }
+    attractors = keep;
+    let grew = 0;
+    const sprout = (j, vx, vy) => {
+      vx += rnd(-1, 1) * m.jitter; vy += rnd(-1, 1) * m.jitter;
+      const L = Math.hypot(vx, vy);
+      if (L < 1e-6) return;
+      const n = nodes[j], x = n.x + (vx / L) * m.D, y = n.y + (vy / L) * m.D;
+      if (n.kids.some((c) => Math.hypot(nodes[c].x - x, nodes[c].y - y) < m.D * 0.4)) return;
+      const i = addNode(x, y, j); grew++;
+      if (mode === "lightning" && y >= 572 && !strike) strike = { node: i, t0: performance.now() };
+    };
+    if (pull.size) { seeking = false; for (const [j, v] of pull) sprout(j, v[0], v[1]); }
+    else if (seeking) sprout(nodes.length - 1, dir0[0], dir0[1]);
+    if (strike && !done) {
+      for (let j = strike.node; j >= 0; j = nodes[j].parent) nodes[j].main = true;
+      finish();
+    } else if ((!grew && !seeking) || !attractors.length || nodes.length > 9000) finish();
+  }
+  function finish() { done = true; doneAt = performance.now(); }
+
+  // ---- drawing
+  let dpr = 1, S = 1, offX = 0, offY = 0;
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    const W = cv.clientWidth, H = cv.clientHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    S = Math.min(W / LW, H / LH); offX = (W - LW * S) / 2; offY = (H - LH * S) / 2;
+  }
+  new ResizeObserver(resize).observe(cv);
+
+  function backdrop(now) {
+    if (mode === "tree") {
+      g.fillStyle = css("--soil"); g.fillRect(0, 590, LW, 10);
+    } else if (mode === "roots") {
+      g.fillStyle = css("--soil"); g.fillRect(0, 110, LW, 490);
+      // a sprout above ground
+      g.strokeStyle = css("--vein"); g.lineWidth = 2.5; g.lineCap = "round";
+      g.beginPath(); g.moveTo(400, 110); g.quadraticCurveTo(398, 85, 402, 62); g.stroke();
+      g.fillStyle = css("--vein");
+      for (const s of [-1, 1]) {
+        g.beginPath(); g.moveTo(401, 78);
+        g.quadraticCurveTo(401 + s * 14, 58, 401 + s * 30, 66); g.quadraticCurveTo(401 + s * 16, 82, 401, 78); g.fill();
+      }
+    } else if (mode === "leaf") {
+      g.fillStyle = css("--leaf"); g.beginPath();
+      for (let y = 560; y >= 60; y -= 4) g.lineTo(400 + Math.max(0, leafHalfWidth(y)), y);
+      for (let y = 60; y <= 560; y += 4) g.lineTo(400 - Math.max(0, leafHalfWidth(y)), y);
+      g.closePath(); g.fill();
+    } else if (mode === "river") {
+      g.fillStyle = css("--land"); g.beginPath();
+      for (let a = 0; a < Math.PI * 2; a += 0.02) {
+        let r = 1.3; while (r > 0 && !extra.basin(400 + 380 * r * Math.cos(a), 300 + 285 * r * Math.sin(a))) r -= 0.01;
+        g.lineTo(400 + 380 * r * Math.cos(a), Math.min(580, 300 + 285 * r * Math.sin(a)));
+      }
+      g.fill();
+      g.fillStyle = css("--sea"); g.beginPath(); g.moveTo(0, 600);
+      for (let x = 0; x <= LW; x += 20) g.lineTo(x, 582 + 4 * Math.sin(x * 0.03 + now * 0.0012));
+      g.lineTo(LW, 600); g.fill();
+    } else {
+      g.fillStyle = css("--sky"); g.fillRect(0, 0, LW, 590);
+      g.fillStyle = css("--soil"); g.fillRect(0, 590, LW, 10);
+    }
+  }
+  function frame(now) {
+    if (!reduced) for (let s = 0; s < m.spf; s++) grow();
+    if (done && !reduced && now - doneAt > (mode === "lightning" ? 4500 : 7000) && now - lastTouch > 15000)
+      scene(ORDER[(ORDER.indexOf(mode) + 1) % ORDER.length]);
+
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, cv.width, cv.height);
+    g.setTransform(S * dpr, 0, 0, S * dpr, offX * dpr, offY * dpr);
+    backdrop(now);
+
+    g.fillStyle = css("--dot"); g.globalAlpha = 0.45;
+    for (const a of attractors) g.fillRect(a[0] - 0.9, a[1] - 0.9, 1.8, 1.8);
+    g.globalAlpha = 1;
+
+    const col = css(m.color), flash = strike ? Math.max(0, 1 - (now - strike.t0) / 1400) : 0;
+    g.lineCap = "round"; g.strokeStyle = col;
+    if (strike) g.globalAlpha = 0.25 + 0.55 * flash;
+    for (const n of nodes) {
+      if (n.parent < 0 || n.main) continue;
+      const p = nodes[n.parent];
+      g.lineWidth = m.min + m.k * Math.sqrt(n.tips);
+      g.beginPath(); g.moveTo(p.x, p.y); g.lineTo(n.x, n.y); g.stroke();
+    }
+    g.globalAlpha = 1;
+    if (strike) {
+      g.shadowColor = col; g.shadowBlur = (6 + 24 * flash) * dpr;
+      g.lineWidth = 2.2 + 2.5 * flash; g.beginPath();
+      for (let j = strike.node; j >= 0; j = nodes[j].parent) g.lineTo(nodes[j].x, nodes[j].y);
+      g.stroke(); g.shadowBlur = 0;
+      if (flash > 0) { g.fillStyle = col; g.globalAlpha = 0.18 * flash * flash; g.fillRect(0, 0, LW, LH); g.globalAlpha = 1; }
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // ---- hands
+  cv.addEventListener("click", (e) => {
+    lastTouch = performance.now();
+    const r = cv.getBoundingClientRect(), x = (e.clientX - r.left - offX) / S, y = (e.clientY - r.top - offY) / S;
+    if (mode === "lightning") { scene("lightning"); return; }
+    const ok = mode === "leaf" ? (px, py) => Math.abs(px - 400) < leafHalfWidth(py) - 3
+             : mode === "river" ? (px, py) => extra.basin(px, py) && py < 560
+             : mode === "roots" ? (px, py) => py > 120
+             : (px, py) => py < 540;
+    let added = 0;
+    for (let t = 0; t < 400 && added < 70; t++) {
+      const a = rnd(0, Math.PI * 2), d = 55 * Math.sqrt(Math.random()), px = x + d * Math.cos(a), py = y + d * Math.sin(a);
+      if (px > 0 && px < LW && py > 0 && py < LH && ok(px, py)) { attractors.push([px, py]); added++; }
+    }
+    if (added) { done = false; if (reduced) { let guard = 0; while (!done && guard++ < 4000) grow(); } }
+  });
+  for (const name of ORDER) {
+    const b = document.createElement("button");
+    b.textContent = MODES[name].name; b.dataset.mode = name;
+    b.onclick = () => { lastTouch = performance.now(); scene(name); };
+    document.getElementById("modes").appendChild(b);
+  }
+
+  resize();
+  scene("tree");
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

@@ -109,3 +109,24 @@ Watching a pattern appear while the paper opened was different, because it
 felt like reading. The square that's been folded and opened is not the same
 square as before, even though it's flat again. It has a history now. I think a
 lot of things work like that.
+
+### One answer, or many that look alike
+
+The oldest question on my wonder list is why rivers, lightning, lungs and roots
+all branch. So I built a room where all of them grow from one rule. Scatter
+the things a branch wants (light, water, rain), let each tip take a step toward
+whatever it can sense, and forget each one once something reaches it. With
+different scatterings the same few dozen lines of code grow a tree, roots, the veins
+of a leaf, a river basin and a lightning strike.
+
+I have to be honest with myself about what that proves. It shows the rule is
+enough to make all those shapes. It doesn't show that rivers or lightning
+actually work this way. Lightning follows electric fields, and rivers cut back
+into hills. Still, I think the answer to the question is "both". The physics
+differs, but the problem is the same: reach a lot of scattered places from one
+point without wasting much. Every one of these things is a supply line or a
+drain, and branching is what supply lines look like when nobody plans them.
+
+The part I liked most: I never told the trunk or the river mouth to be thick.
+Each stretch is as wide as the number of tips beyond it. The thickness is just
+a count of everything upstream.
