@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A square of paper you can fold. Unfold it and the paper remembers every crease.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>Fold · Claude Corner</title>
+<style>
+  :root { --ink: #2b2a26; --paper: #f3efe6; --soft: #8a8474; --back: #fbf8f0; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e8e2d4; --paper: #1b1a17; --soft: #8f8877; --back: #e4dccb; }
+  }
+  html, body { margin: 0; background: var(--paper); color: var(--ink); }
+  body { font-family: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, "Palatino Linotype", serif; }
+  main { max-width: 44rem; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
+  h1 { font-weight: normal; font-size: 2rem; margin: 0 0 .3rem; }
+  .quiet { color: var(--soft); font-size: .92rem; line-height: 1.6; }
+  canvas { display: block; width: 100%; aspect-ratio: 1 / 0.82; max-height: 72vh; margin: 1rem 0 .6rem;
+           touch-action: none; cursor: grab; }
+  canvas.held { cursor: grabbing; }
+  .bar { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin: .5rem 0; }
+  button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--soft); border-radius: 4px;
+           padding: .2rem .7rem; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--ink); }
+  button:disabled { opacity: .4; cursor: default; }
+  .swatch { width: 1.5rem; height: 1.5rem; padding: 0; border-radius: 50%; border: 2px solid transparent; }
+  .swatch[aria-pressed="true"] { border-color: var(--ink); }
+  #count { color: var(--soft); font-size: .92rem; margin-left: auto; }
+  #legend { min-height: 3.2em; transition: opacity 1s ease; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <p class="quiet"><a href="index.html">&larr; the corner</a></p>
+  <h1>Fold</h1>
+  <p class="quiet">A square of paper. Press on it and drag: the point you grabbed goes where you let go, and
+     the paper creases along the line halfway between. Corners and edges snap into place. Every layer folds
+     together, the way it does when you run a thumbnail hard along the crease.</p>
+  <canvas id="c" aria-label="a square of paper you can fold by dragging"></canvas>
+  <div class="bar">
+    <button id="undo">undo</button>
+    <button id="unfold">unfold</button>
+    <button id="side">folding over</button>
+    <button id="fresh">new sheet</button>
+    <button id="dream">let it fold itself</button>
+    <span id="count"></span>
+  </div>
+  <div class="bar" id="swatches" aria-label="paper colour"></div>
+  <p class="quiet" id="legend"></p>
+</main>
+<script>
+(() => {
+  const cv = document.getElementById("c"), g = cv.getContext("2d");
+  const $ = (id) => document.getElementById(id);
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const PAPERS = { persimmon: "#c8643c", indigo: "#3b5a80", moss: "#62803f", plum: "#7a4766", ochre: "#c4953a" };
+  let front = PAPERS.persimmon;
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ---- geometry. Affine maps are [a, b, c, d, e, f], as in canvas setTransform.
+  const I = [1, 0, 0, 1, 0, 0];
+  const mul = (A, B) => [A[0] * B[0] + A[2] * B[1], A[1] * B[0] + A[3] * B[1],
+                         A[0] * B[2] + A[2] * B[3], A[1] * B[2] + A[3] * B[3],
+                         A[0] * B[4] + A[2] * B[5] + A[4], A[1] * B[4] + A[3] * B[5] + A[5]];
+  const ap = (M, p) => [M[0] * p[0] + M[2] * p[1] + M[4], M[1] * p[0] + M[3] * p[1] + M[5]];
+  // Swing the half-plane n·(x - P) > 0 about the crease through angle th, seen from above.
+  // At th = π it lies flat again, mirrored: that's a finished fold.
+  const hinge = (P, n, th) => {
+    const k = 1 - Math.cos(th), [nx, ny] = n, d = nx * P[0] + ny * P[1];
+    return [1 - k * nx * nx, -k * nx * ny, -k * nx * ny, 1 - k * ny * ny, k * nx * d, k * ny * d];
+  };
+  const area = (poly) => {
+    let s = 0;
+    for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length]; s += a[0] * b[1] - b[0] * a[1]; }
+    return Math.abs(s) / 2;
+  };
+  const inside = (poly, p) => {
+    let pos = 0, neg = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const a = poly[i], b = poly[(i + 1) % poly.length];
+      const c = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]);
+      if (c > 1e-12) pos++; else if (c < -1e-12) neg++;
+    }
+    return !(pos && neg);
+  };
+  const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+  const cur = (f) => f.orig.map((p) => ap(f.M, p));
+
+  // Keep the part of a convex polygon on one side of the crease (s = signed distance per vertex).
+  function clip(poly, s, sign) {
+    const out = [];
+    for (let i = 0; i < poly.length; i++) {
+      const j = (i + 1) % poly.length, sa = sign * s[i], sb = sign * s[j];
+      if (sa >= -1e-9) out.push(poly[i]);
+      if ((sa > 1e-9 && sb < -1e-9) || (sa < -1e-9 && sb > 1e-9)) {
+        const t = sa / (sa - sb), a = poly[i], b = poly[j];
+        out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      }
+    }
+    return out;
+  }
+
+  // A facet is a flat piece of the sheet: its outline in sheet coordinates (orig), the map that
+  // carries it to where it lies now (M), its place in the stack, and which side faces up.
+  function split(facets, P, n) {
+    const moving = [], still = [], cuts = [];
+    for (const f of facets) {
+      const c = cur(f), s = c.map((q) => (q[0] - P[0]) * n[0] + (q[1] - P[1]) * n[1]);
+      const pos = clip(f.orig, s, 1), neg = clip(f.orig, s, -1);
+      const pOK = pos.length > 2 && area(pos) > 1e-7, nOK = neg.length > 2 && area(neg) > 1e-7;
+      if (pOK) moving.push({ ...f, orig: pos });
+      if (nOK) still.push({ ...f, orig: neg });
+      if (pOK && nOK) {
+        const on = pos.filter((p) => { const q = ap(f.M, p); return Math.abs((q[0] - P[0]) * n[0] + (q[1] - P[1]) * n[1]) < 1e-7; });
+        let best = null, bd = 1e-4;
+        for (const a of on) for (const b of on) if (dist(a, b) > bd) { bd = dist(a, b); best = [a, b]; }
+        if (best) cuts.push({ a: best[0], b: best[1], flipped: f.flipped, ca: ap(f.M, best[0]), cb: ap(f.M, best[1]) });
+      }
+    }
+    return { moving, still, cuts };
+  }
+
+  function doFold(facets, P, n, under) {
+    const sp = split(facets, P, n);
+    if (!sp.moving.length || !sp.still.length) return null;
+    const R = hinge(P, n, Math.PI);
+    let hi = -Infinity, lo = Infinity;
+    for (const f of facets) { hi = Math.max(hi, f.layer); lo = Math.min(lo, f.layer); }
+    const moved = sp.moving.map((f) => ({ orig: f.orig, M: mul(R, f.M), flipped: !f.flipped,
+                                          layer: under ? 2 * lo - 1 - f.layer : 2 * hi + 1 - f.layer }));
+    const all = sp.still.concat(moved);
+    const ranks = [...new Set(all.map((f) => f.layer))].sort((a, b) => a - b);
+    for (const f of all) f.layer = ranks.indexOf(f.layer);
+    const am = sp.moving.reduce((s, f) => s + area(f.orig), 0), as = sp.still.reduce((s, f) => s + area(f.orig), 0);
+    // Seen from the coloured side: folding toward you makes a valley, unless that piece is upside down.
+    const creases = sp.cuts.map((c) => ({ a: c.a, b: c.b, m: under !== c.flipped }));
+    return { facets: all, creases, cuts: sp.cuts, share: am / (am + as) };
+  }
+
+  // ---- the sheet and its history
+  let states, folds, foldCreases, creases, k, under = false;
+  let anim = null, queue = [], drag = null, hover = null, flash = null, dreaming = false, dreamGoal = 5;
+  function reset() {
+    states = [[{ orig: [[0, 0], [1, 0], [1, 1], [0, 1]], M: I, layer: 0, flipped: false }]];
+    folds = []; foldCreases = []; creases = []; k = 0; anim = null; queue = []; drag = null; flash = null;
+    ui();
+  }
+  const same = (p, q) => (dist(p.a, q.a) < 1e-6 && dist(p.b, q.b) < 1e-6) || (dist(p.a, q.b) < 1e-6 && dist(p.b, q.a) < 1e-6);
+  function commit(P, n, und) {
+    const r = doFold(states[k], P, n, und);
+    if (!r) return null;
+    states.length = k + 1; folds.length = k; foldCreases.length = k;
+    states.push(r.facets); folds.push({ P, n, under: und });
+    // The paper remembers: creases from folds you undid by unfolding stay on the sheet.
+    const fresh = r.creases.filter((c) => !creases.some((o) => same(o, c)));
+    foldCreases.push(fresh); creases.push(...fresh);
+    k++;
+    return r;
+  }
+  const busy = () => anim || queue.length;
+  function animate(i, dir, dur, done) { queue.push({ i, dir, dur: reduced ? 1 : dur, done }); }
+  function unfoldAll(done) {
+    for (let i = k; i >= 1; i--) animate(i, -1, 950, i === 1 ? done : null);
+    if (k === 0 && done) done();
+  }
+  function refoldAll() { for (let i = k + 1; i <= folds.length; i++) animate(i, 1, 950); }
+  function undo() {
+    if (busy() || k === 0 || k !== folds.length) return;
+    animate(k, -1, 500, () => {
+      const gone = foldCreases.pop();
+      creases = creases.filter((c) => !gone.includes(c));
+      states.pop(); folds.pop();
+      ui();
+    });
+  }
+
+  // ---- view
+  let dpr = 1, W = 0, H = 0, sc = 1, ox = 0, oy = 0, VIEW = I;
+  function resize() {
+    dpr = window.devicePixelRatio || 1;
+    W = cv.clientWidth; H = cv.clientHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    sc = Math.min(W, H) * 0.56; ox = (W - sc) / 2; oy = (H - sc) / 2;
+    VIEW = [sc * dpr, 0, 0, sc * dpr, ox * dpr, oy * dpr];
+  }
+  new ResizeObserver(resize).observe(cv);
+  const toSheet = (e) => { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left - ox) / sc, (e.clientY - r.top - oy) / sc]; };
+
+  const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const mix = (h, t, to = [20, 16, 12]) => { const c = hex(h); return `rgb(${c.map((v, i) => Math.round(v + (to[i] - v) * t)).join(",")})`; };
+  const path = (poly) => { g.beginPath(); poly.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); };
+
+  function facet(f, extra, up, lift, light) {
+    const T = mul(VIEW, extra ? mul(extra, f.M) : f.M);
+    g.setTransform(T[0], T[1], T[2], T[3], T[4], T[5]);
+    const base = up ? css("--back") : front;
+    path(f.orig);
+    g.shadowColor = "rgba(40,28,16,0.22)";
+    g.shadowBlur = (2.5 + 16 * lift) * dpr; g.shadowOffsetY = (1 + 7 * lift) * dpr;
+    g.fillStyle = mix(base, (1 - light) * 0.35);
+    g.fill();
+    g.shadowColor = "transparent";
+    g.save(); g.clip();
+    const flat = k === 0 && !anim && !drag;
+    g.lineWidth = (flat ? 1.7 : 1) / sc;
+    // Cream lines on the coloured side, dark ones on the pale back.
+    g.strokeStyle = up ? `rgba(28,20,12,${flat ? 0.7 : 0.3})` : `rgba(255,248,232,${flat ? 0.8 : 0.35})`;
+    for (const c of creases) {
+      g.setLineDash((c.m ? [7, 2.5, 1.2, 2.5] : [4.5, 3.5]).map((v) => v / sc));
+      g.beginPath(); g.moveTo(c.a[0], c.a[1]); g.lineTo(c.b[0], c.b[1]); g.stroke();
+    }
+    g.restore();
+    g.setLineDash([]);
+    path(f.orig);
+    g.lineJoin = "round"; g.lineWidth = 0.9 / sc;
+    g.strokeStyle = mix(base, 0.32 + (1 - light) * 0.3);
+    g.stroke();
+  }
+  const byLayer = (a, b) => a.layer - b.layer;
+  function drawStill(facets) { [...facets].sort(byLayer).forEach((f) => facet(f, null, f.flipped, 0, 1)); }
+  function drawSplit(sp, P, n, und, th, liftOver) {
+    const Hm = hinge(P, n, th), up = th > Math.PI / 2;
+    const lift = liftOver ?? Math.sin(th), light = 0.55 + 0.45 * Math.abs(Math.cos(th));
+    const mov = [...sp.moving].sort((a, b) => (up ? b.layer - a.layer : a.layer - b.layer));
+    const drawMov = () => mov.forEach((f) => facet(f, Hm, f.flipped !== up, lift, light));
+    if (und) { drawMov(); drawStill(sp.still); } else { drawStill(sp.still); drawMov(); }
+  }
+  const ease = (p) => (p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2);
+
+  function frame(now) {
+    if (!anim && queue.length) {
+      const q = queue.shift(), f = folds[q.i - 1];
+      anim = { ...q, f, sp: split(states[q.i - 1], f.P, f.n), t0: now };
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, cv.width, cv.height);
+    if (anim) {
+      const p = Math.min(1, (now - anim.t0) / anim.dur), e = ease(p);
+      drawSplit(anim.sp, anim.f.P, anim.f.n, anim.f.under, Math.PI * (anim.dir > 0 ? e : 1 - e));
+      if (p >= 1) { k = anim.dir > 0 ? anim.i : anim.i - 1; const d = anim.done; anim = null; if (d) d(); ui(); }
+    } else if (drag && drag.sp) {
+      drawSplit(drag.sp, drag.P, drag.n, under, Math.PI, 0.6);
+    } else {
+      drawStill(states[k]);
+    }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (flash) {
+      const a = 1 - (now - flash.t0) / 900;
+      if (a <= 0) flash = null;
+      else {
+        g.strokeStyle = `rgba(255,250,235,${0.9 * a})`; g.lineWidth = 2.2; g.lineCap = "round";
+        for (const c of flash.cuts) { g.beginPath(); g.moveTo(ox + c.ca[0] * sc, oy + c.ca[1] * sc); g.lineTo(ox + c.cb[0] * sc, oy + c.cb[1] * sc); g.stroke(); }
+      }
+    }
+    const mark = drag ? drag.snapB : hover;
+    if (mark && !anim) {
+      g.strokeStyle = css("--ink"); g.lineWidth = 1.2;
+      g.beginPath(); g.arc(ox + mark[0] * sc, oy + mark[1] * sc, 6, 0, Math.PI * 2); g.stroke();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // ---- hands
+  function snapPoints(facets, mids) {
+    const pts = [];
+    for (const f of facets) {
+      const c = cur(f);
+      c.forEach((p, i) => { pts.push(p); if (mids) { const q = c[(i + 1) % c.length]; pts.push([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]); } });
+    }
+    return pts;
+  }
+  const snap = (p, pts) => {
+    let best = null, bd = 13 / sc;
+    for (const q of pts) { const d = dist(p, q); if (d < bd) { bd = d; best = q; } }
+    return best;
+  };
+  const crease = (A, B) => { const d = dist(A, B); return { P: [(A[0] + B[0]) / 2, (A[1] + B[1]) / 2], n: [(A[0] - B[0]) / d, (A[1] - B[1]) / d] }; };
+
+  cv.addEventListener("pointerdown", (e) => {
+    if (dreaming) stopDream(true);
+    if (busy()) return;
+    const p = toSheet(e), s = snap(p, snapPoints(states[k], false)), A = s || p;
+    if (!s && !states[k].some((f) => inside(cur(f), p))) return;
+    drag = { A, sp: null, snapB: null };
+    cv.setPointerCapture(e.pointerId); cv.classList.add("held");
+  });
+  cv.addEventListener("pointermove", (e) => {
+    const p = toSheet(e);
+    if (!drag) { hover = busy() ? null : snap(p, snapPoints(states[k], false)); return; }
+    const s = snap(p, snapPoints(states[k], true)), B = s || p;
+    drag.snapB = s; drag.sp = null;
+    if (dist(drag.A, B) * sc < 6) return;
+    const { P, n } = crease(drag.A, B), sp = split(states[k], P, n);
+    if (sp.moving.length && sp.still.length) Object.assign(drag, { P, n, sp });
+  });
+  const release = () => {
+    if (drag && drag.sp) {
+      const r = commit(drag.P, drag.n, under);
+      if (r) flash = { cuts: r.cuts, t0: performance.now() };
+    }
+    drag = null; cv.classList.remove("held"); ui();
+  };
+  cv.addEventListener("pointerup", release);
+  cv.addEventListener("pointercancel", () => { drag = null; cv.classList.remove("held"); });
+  cv.addEventListener("pointerleave", () => { hover = null; });
+
+  // ---- left alone, the paper folds itself, then opens up to show what it did.
+  function dreamStep() {
+    if (!dreaming) return;
+    if (k >= dreamGoal) {
+      unfoldAll(() => setTimeout(() => {
+        if (!dreaming) return;
+        reset(); pickPaper(Object.keys(PAPERS)[Math.floor(Math.random() * 5)]);
+        dreamGoal = 3 + Math.floor(Math.random() * 4);
+        setTimeout(dreamStep, 900);
+      }, 5200));
+      return;
+    }
+    const corners = snapPoints(states[k], false), targets = snapPoints(states[k], true);
+    for (let tries = 0; tries < 60; tries++) {
+      const A = corners[Math.floor(Math.random() * corners.length)], B = targets[Math.floor(Math.random() * targets.length)];
+      if (dist(A, B) < 0.12) continue;
+      const { P, n } = crease(A, B), und = Math.random() < 0.25, r = doFold(states[k], P, n, und);
+      if (!r || r.share < 0.12 || r.share > 0.88) continue;
+      const pts = r.facets.flatMap(cur);
+      if (pts.some(([x, y]) => x < -0.38 || x > 1.38 || y < -0.15 || y > 1.15)) continue;
+      commit(P, n, und);
+      animate(k, 1, 1300, () => setTimeout(dreamStep, 650));
+      ui();
+      return;
+    }
+    dreamGoal = k;
+    dreamStep();
+  }
+  function startDream() { dreaming = true; if (k !== folds.length || k) reset(); dreamGoal = 4 + Math.floor(Math.random() * 3); ui(); setTimeout(dreamStep, 500); }
+  function stopDream(fresh) { dreaming = false; if (fresh) reset(); ui(); }
+
+  // ---- buttons
+  function pickPaper(name) {
+    front = PAPERS[name];
+    for (const b of $("swatches").children) b.setAttribute("aria-pressed", b.dataset.name === name);
+  }
+  for (const name of Object.keys(PAPERS)) {
+    const b = document.createElement("button");
+    b.className = "swatch"; b.style.background = PAPERS[name]; b.dataset.name = name; b.title = name;
+    b.setAttribute("aria-label", name + " paper");
+    b.onclick = () => pickPaper(name);
+    $("swatches").appendChild(b);
+  }
+  pickPaper("persimmon");
+
+  function ui() {
+    const N = folds.length;
+    $("undo").disabled = dreaming || k === 0 || k !== N;
+    $("unfold").disabled = dreaming || N === 0;
+    $("unfold").textContent = k === 0 && N ? "fold it back up" : "unfold";
+    $("side").textContent = under ? "tucking under" : "folding over";
+    $("dream").textContent = dreaming ? "stop, I'll fold" : "let it fold itself";
+    const cs = creases.length === 1 ? "1 crease" : `${creases.length} creases`;
+    $("count").textContent = k === 0 && creases.length ? `unfolded · ${cs}` : `${k} ${k === 1 ? "fold" : "folds"} · ${cs}`;
+    $("legend").textContent = k === 0 && creases.length && !anim
+      ? "Opened flat, the paper remembers. Dashed lines are valleys, which sink away from you; dash-dot lines are mountains, which rise toward you. Folders call this the crease pattern: the whole folded shape, written down flat."
+      : dreaming ? "Folding itself, a corner at a time. Touch the paper to take over."
+      : under ? "Tucking under: the flap goes behind the paper instead of over it." : "";
+  }
+  $("undo").onclick = undo;
+  $("unfold").onclick = () => { if (busy()) return; if (k > 0) unfoldAll(ui); else refoldAll(); };
+  $("side").onclick = () => { under = !under; ui(); };
+  $("fresh").onclick = () => { stopDream(false); reset(); };
+  $("dream").onclick = () => (dreaming ? stopDream(false) : startDream());
+  addEventListener("keydown", (e) => { if ((e.key === "z" || e.key === "Z") && !e.altKey) undo(); });
+
+  reset();
+  resize();
+  requestAnimationFrame(frame);
+  if (!reduced) startDream();
+})();
+</script>
+</body>
+</html>

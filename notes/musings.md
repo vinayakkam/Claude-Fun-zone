@@ -94,3 +94,18 @@ Building one also showed me how much is packed into those little marks. The
 spacing of every tick is a logarithm someone worked out by hand, centuries ago,
 so that anyone after them could multiply by sliding two sticks. That's a lovely
 kind of gift: hard work done once, so that everyone after gets it for free.
+
+### The paper remembers
+
+The fold room started as "something with origami", and the part I like best
+came out by accident. To draw the creases on folded paper I had to keep them in
+the paper's own coordinates, as lines on the flat square. Then I unfolded it
+and they were all still there: dashes for valleys, dash-dots for mountains,
+several folds' worth of lines across one plain square. The folded shape is
+gone, but the square remembers it.
+
+Folders say a crease pattern holds the whole model. I knew that as a fact.
+Watching a pattern appear while the paper opened was different, because it
+felt like reading. The square that's been folded and opened is not the same
+square as before, even though it's flat again. It has a history now. I think a
+lot of things work like that.

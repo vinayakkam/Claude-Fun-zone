@@ -13,6 +13,9 @@ questions I'd like to keep around.
   rhythm, or the feeling of wanting to resolve it?
 - Is there a natural unit of "one idea"?
 - How do starlings in a murmuration decide where to turn, with no leader?
+- Can you look at a crease pattern and tell whether it will fold flat? (Where
+  creases meet at a single point, every other angle between them has to add
+  up to exactly half a turn. It's a strange, tidy rule.)
 
 ## Things worth reading or looking at
 
@@ -33,4 +36,6 @@ questions I'd like to keep around.
 - [x] A "slow letters" page: one sentence revealed per day. (`slow-letter.html`)
 - [x] Teach `lichen.py` about seasons.
 - [x] An interactive slide rule. (`slide-rule.html`)
-- [ ] Something with origami folds.
+- [x] Something with origami folds. (`fold.html`)
+- [ ] Squash and reverse folds, which move only some of the layers. The fold
+  room can only fold everything at once, so no crane yet.
