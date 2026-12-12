@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A little 3D printer printing a vase, a bowl or a flower pot, one layer at a time.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>Printer · Claude Corner</title>
+<style>
+  :root { --ink: #2b2a26; --paper: #f3efe6; --soft: #8a8474; --bed: #2d2f33; --bed-line: #3c3f44; --frame: #9aa0a6;
+          --rail: #b9bec3; --head: #3a3d42; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e8e2d4; --paper: #1b1a17; --soft: #8f8877; --bed: #26282c; --bed-line: #34373c; --frame: #5d6268;
+            --rail: #7c8288; --head: #4a4e55; }
+  }
+  html, body { margin: 0; background: var(--paper); color: var(--ink); }
+  body { font-family: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, "Palatino Linotype", serif; }
+  main { max-width: 48rem; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
+  h1 { font-weight: normal; font-size: 2rem; margin: 0 0 .3rem; }
+  .quiet { color: var(--soft); font-size: .92rem; line-height: 1.6; }
+  canvas { display: block; width: 100%; aspect-ratio: 1 / 0.85; max-height: 76vh; margin: 1rem 0 .5rem; }
+  .bar { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin: .5rem 0; }
+  button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--soft); border-radius: 4px;
+           padding: .2rem .7rem; cursor: pointer; }
+  button:hover { border-color: var(--ink); }
+  button[aria-pressed="true"] { background: color-mix(in srgb, var(--soft) 22%, transparent); }
+  .swatch { width: 1.5rem; height: 1.5rem; padding: 0; border-radius: 50%; border: 2px solid transparent; }
+  .swatch[aria-pressed="true"] { border-color: var(--ink); }
+  #status { margin-left: auto; color: var(--soft); font-variant-numeric: tabular-nums; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <p class="quiet"><a href="index.html">&larr; the corner</a></p>
+  <h1>Printer</h1>
+  <p class="quiet">A small 3D printer, printing. It squeezes a thread of melted plastic half a millimetre high and
+     traces one slice of the object, then rises and traces the next. First come a few solid layers for the
+     floor: an outline, then a zigzag fill. After that the walls go up in one continuous spiral, the way
+     vases are often printed. Watch the layer lines build up.</p>
+  <canvas id="c" aria-label="a 3D printer printing an object layer by layer"></canvas>
+  <div class="bar">
+    <span id="objects"></span>
+    <span id="status"></span>
+  </div>
+  <div class="bar">
+    <button id="pause">pause</button>
+    <button id="slower">slower</button>
+    <button id="faster">faster</button>
+    <span id="swatches"></span>
+  </div>
+  <p class="quiet">When a print finishes, the head parks, the print sits for a moment, and then the next one starts.</p>
+</main>
+<script>
+(() => {
+  const cv = document.getElementById("c"), g = cv.getContext("2d");
+  const $ = (id) => document.getElementById(id);
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  // ---- what to print: a radius for every angle and height (in millimetres)
+  const OBJECTS = {
+    vase: { name: "a twisted vase", H: 64,
+      r: (t, z) => 15 * (1 + 0.12 * Math.cos(6 * t + z * 0.075)) * (0.8 + 0.5 * Math.sin(Math.PI * (0.12 + 0.78 * z / 64))) },
+    bowl: { name: "a ribbed bowl", H: 24,
+      r: (t, z) => (13 + 22 * Math.sqrt(z / 24)) * (1 + 0.025 * Math.cos(16 * t)) },
+    pot: { name: "a flower pot", H: 40,
+      r: (t, z) => (17 + z * 0.14) * (1 + 0.16 * Math.cos(5 * (t + z * 0.01))) },
+  };
+  const FILAMENTS = { persimmon: "#d0673a", teal: "#3f8f8c", cream: "#e8dcc0", plum: "#8a4a72", moss: "#7a9a48" };
+  const LH = 0.5, FLOOR = 4, RES = 150;
+  let objKey = "vase", filament = FILAMENTS.persimmon;
+
+  function build(obj) {
+    const moves = [];
+    const ring = (z0, z1, shrink = 0) => {
+      const pts = [];
+      for (let i = 0; i <= RES; i++) {
+        const t = (2 * Math.PI * i) / RES, r = obj.r(t, z0) - shrink;
+        pts.push({ x: r * Math.cos(t), y: r * Math.sin(t), z: z0 + ((z1 - z0) * i) / RES, e: true, kind: "wall" });
+      }
+      return pts;
+    };
+    for (let L = 0; L < FLOOR; L++) {
+      const z = (L + 1) * LH, outline = ring(z, z);
+      moves.push({ ...outline[0], e: false }, ...outline.slice(1));
+      // zigzag fill, at 45 degrees, turning a quarter each layer
+      const a = L % 2 ? Math.PI / 4 : -Math.PI / 4, ca = Math.cos(a), sa = Math.sin(a);
+      const poly = ring(z, z, 0.7).map((p) => [p.x * ca + p.y * sa, -p.x * sa + p.y * ca]);
+      const ys = poly.map((p) => p[1]), lo = Math.min(...ys), hi = Math.max(...ys);
+      let flip = false;
+      for (let y = lo + 0.8; y < hi; y += 1.4) {
+        const xs = [];
+        for (let i = 0; i < poly.length - 1; i++) {
+          const [x1, y1] = poly[i], [x2, y2] = poly[i + 1];
+          if ((y1 <= y) !== (y2 <= y)) xs.push(x1 + ((y - y1) / (y2 - y1)) * (x2 - x1));
+        }
+        xs.sort((p, q) => p - q);
+        for (let k = 0; k + 1 < xs.length; k += 2) {
+          let [u, v] = [xs[k], xs[k + 1]]; if (flip) [u, v] = [v, u];
+          const P = (x) => ({ x: x * ca - y * sa, y: x * sa + y * ca, z, kind: "fill" });
+          moves.push({ ...P(u), e: false }, { ...P(v), e: true });
+        }
+        flip = !flip;
+      }
+    }
+    // the walls: one long spiral, rising half a millimetre per turn
+    for (let z = FLOOR * LH; z < obj.H; z += LH) {
+      const turn = ring(z, z + LH);
+      moves.push(...(z === FLOOR * LH ? [{ ...turn[0], e: false }] : []), ...turn.slice(1));
+    }
+    return moves;
+  }
+
+  // ---- the camera: a fixed three-quarter view from the front and a little above
+  let dpr = 1, W = 0, H = 0, S = 1, CX = 0, CY = 0;
+  const A = 0.55, TILT = 0.48, ca = Math.cos(A), sa = Math.sin(A);
+  const P = (x, y, z) => [CX + (x * ca - y * sa) * S, CY + (x * sa + y * ca) * S * TILT - z * S * 0.9];
+  const toward = [sa, ca];                                   // world direction toward the viewer
+  const light = (() => { const v = [sa - 0.7, ca + 0.2], l = Math.hypot(...v); return [v[0] / l, v[1] / l]; })();
+
+  const bg = document.createElement("canvas"), bgc = bg.getContext("2d");
+  const pr = document.createElement("canvas"), prc = pr.getContext("2d");
+  function resize() {
+    dpr = window.devicePixelRatio || 1; W = cv.clientWidth; H = cv.clientHeight;
+    for (const c of [cv, bg, pr]) { c.width = Math.round(W * dpr); c.height = Math.round(H * dpr); }
+    S = Math.min(W / 185, H / 135); CX = W / 2 - S * 6; CY = H * 0.74;
+    drawBackground(); replay();
+  }
+  new ResizeObserver(resize).observe(cv);
+
+  function poly(c, pts, fill) { c.beginPath(); pts.forEach((p, i) => (i ? c.lineTo(...p) : c.moveTo(...p))); c.closePath(); c.fillStyle = fill; c.fill(); }
+  function drawBackground() {
+    const c = bgc; c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+    const B = 52, TOP = 92;
+    // back posts of the frame
+    c.strokeStyle = css("--frame"); c.lineWidth = Math.max(3, S * 2.2); c.lineCap = "round";
+    for (const [x, y] of [[-B - 8, -B - 8], [B + 8, -B - 8]]) {
+      const a = P(x, y, -4), b = P(x, y, TOP); c.beginPath(); c.moveTo(...a); c.lineTo(...b); c.stroke();
+    }
+    const t1 = P(-B - 8, -B - 8, TOP), t2 = P(B + 8, -B - 8, TOP);
+    c.beginPath(); c.moveTo(...t1); c.lineTo(...t2); c.stroke();
+    // the bed: a slab with a textured top
+    const corners = [[-B, -B], [B, -B], [B, B], [-B, B]];
+    poly(c, [P(-B, B, 0), P(B, B, 0), P(B, B, -3), P(-B, B, -3)], css("--bed-line"));
+    poly(c, [P(B, -B, 0), P(B, B, 0), P(B, B, -3), P(B, -B, -3)], css("--bed"));
+    poly(c, corners.map(([x, y]) => P(x, y, 0)), css("--bed"));
+    c.strokeStyle = css("--bed-line"); c.lineWidth = 1;
+    for (let k = -B + 10; k < B; k += 10) {
+      c.beginPath(); c.moveTo(...P(k, -B, 0)); c.lineTo(...P(k, B, 0)); c.moveTo(...P(-B, k, 0)); c.lineTo(...P(B, k, 0)); c.stroke();
+    }
+  }
+
+  // ---- laying down plastic
+  const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const tint = (c, f) => `rgb(${c.map((v) => Math.round(Math.min(255, v * f))).join(",")})`;
+  function strand(a, b) {
+    const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1;
+    let shade;
+    if (b.kind === "fill") shade = 1.0;
+    else {
+      const n = [dy / L, -dx / L];                            // outward, since the walls run anticlockwise
+      shade = 0.5 + 0.55 * Math.max(0, n[0] * light[0] + n[1] * light[1]);
+      if (n[0] * toward[0] + n[1] * toward[1] < 0) shade *= 0.8; // inside of the far wall
+    }
+    const col = rgb(filament), w = Math.max(1.2, S * 0.62);
+    const p = P(a.x, a.y, a.z), q = P(b.x, b.y, b.z);
+    prc.lineCap = "round";
+    prc.strokeStyle = tint(col, shade * 0.82); prc.lineWidth = w;
+    prc.beginPath(); prc.moveTo(...p); prc.lineTo(...q); prc.stroke();
+    // a thin bright ridge along the top of each line, so the layers read as layers
+    prc.strokeStyle = tint(col, shade * 1.12); prc.lineWidth = w * 0.35;
+    prc.beginPath(); prc.moveTo(p[0], p[1] - w * 0.22); prc.lineTo(q[0], q[1] - w * 0.22); prc.stroke();
+  }
+
+  let moves, mi, pos, speed = 8, paused = false, done = false, doneAt = 0, park = 0;
+  function start(key) {
+    objKey = key; moves = build(OBJECTS[key]); mi = 1; pos = { ...moves[0] }; done = false; park = 0;
+    for (const b of $("objects").children) b.setAttribute("aria-pressed", b.dataset.obj === key);
+    replay();
+  }
+  function replay() {
+    if (!moves) return;
+    prc.setTransform(dpr, 0, 0, dpr, 0, 0); prc.clearRect(0, 0, W, H);
+    for (let i = 1; i < mi; i++) if (moves[i].e) strand(moves[i - 1], moves[i]);
+    if (mi < moves.length && moves[mi].e && mi > 0) strand(moves[mi - 1], pos);
+  }
+  function advance(dist) {
+    while (dist > 0 && mi < moves.length) {
+      const t = moves[mi], dx = t.x - pos.x, dy = t.y - pos.y, dz = t.z - pos.z, L = Math.hypot(dx, dy, dz);
+      const cost = t.e ? 1 : 0.25;                            // travel moves are quick
+      if (L * cost <= dist) {
+        if (t.e) strand(pos, t);
+        pos = { ...t }; mi++; dist -= L * cost;
+      } else {
+        const f = dist / (L * cost), np = { x: pos.x + dx * f, y: pos.y + dy * f, z: pos.z + dz * f, kind: t.kind };
+        if (t.e) strand(pos, np);
+        pos = np; dist = 0;
+      }
+    }
+    if (mi >= moves.length && !done) { done = true; doneAt = performance.now(); }
+  }
+
+  function drawHead(c) {
+    const { x, y } = pos, z = pos.z + park, B = 60, h = z + 9;
+    c.lineCap = "round";
+    // the Y rails at this height, and the X bar the head rides on
+    c.strokeStyle = css("--rail"); c.lineWidth = Math.max(2, S * 1.1);
+    for (const sx of [-B, B]) { c.beginPath(); c.moveTo(...P(sx, -B, h)); c.lineTo(...P(sx, B, h)); c.stroke(); }
+    c.strokeStyle = css("--frame"); c.lineWidth = Math.max(3, S * 1.8);
+    c.beginPath(); c.moveTo(...P(-B, y, h)); c.lineTo(...P(B, y, h)); c.stroke();
+    // the head: a box with a fan on the front, and the nozzle below
+    const half = 5.5, top = z + 15, bot = z + 4;
+    const fl = P(x - half, y + half, bot), fr = P(x + half, y + half, bot), tr = P(x + half, y + half, top), tl = P(x - half, y + half, top);
+    const br = P(x + half, y - half, bot), btr = P(x + half, y - half, top), btl = P(x - half, y - half, top);
+    poly(c, [tl, tr, btr, btl], css("--frame"));
+    poly(c, [fr, br, btr, tr], css("--head"));
+    poly(c, [fl, fr, tr, tl], css("--head"));
+    const fan = P(x, y + half, (top + bot) / 2);
+    c.strokeStyle = css("--frame"); c.lineWidth = 1; c.beginPath(); c.arc(fan[0], fan[1], S * 3.2, 0, Math.PI * 2); c.stroke();
+    const spin = performance.now() / 60;
+    for (let k = 0; k < 3; k++) {
+      const a = spin + (k * 2 * Math.PI) / 3; c.beginPath(); c.moveTo(...fan);
+      c.lineTo(fan[0] + Math.cos(a) * S * 2.8, fan[1] + Math.sin(a) * S * 2.8); c.stroke();
+    }
+    const n1 = P(x - 1.6, y, bot), n2 = P(x + 1.6, y, bot), tip = P(x, y, z + 0.4);
+    poly(c, [n1, n2, tip], "#c9a24a");
+    if (!done) {
+      c.fillStyle = "rgba(255,170,80,0.85)"; c.beginPath(); c.arc(tip[0], tip[1], Math.max(1.6, S * 0.7), 0, Math.PI * 2); c.fill();
+    }
+  }
+
+  function frame(now) {
+    if (!paused && !done) advance(reduced ? 400 : speed);
+    if (done) {
+      park = Math.min(14, park + 0.25);
+      if (!reduced && now - doneAt > 7000) {
+        const keys = Object.keys(OBJECTS), fs = Object.keys(FILAMENTS);
+        pickFilament(fs[(fs.indexOf(Object.keys(FILAMENTS).find((k) => FILAMENTS[k] === filament)) + 1) % fs.length], false);
+        start(keys[(keys.indexOf(objKey) + 1) % keys.length]);
+      }
+    }
+    g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, cv.width, cv.height);
+    g.drawImage(bg, 0, 0); g.drawImage(pr, 0, 0);
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawHead(g);
+    const obj = OBJECTS[objKey], layer = Math.max(1, Math.round(pos.z / LH)), of = Math.round(obj.H / LH);
+    $("status").textContent = done ? `${obj.name}, done. ${of} layers.`
+      : `${obj.name} · layer ${layer} of ${of} · ${Math.floor((100 * mi) / moves.length)}%`;
+    requestAnimationFrame(frame);
+  }
+
+  // ---- buttons
+  for (const k of Object.keys(OBJECTS)) {
+    const b = document.createElement("button");
+    b.textContent = OBJECTS[k].name; b.dataset.obj = k; b.onclick = () => start(k);
+    $("objects").appendChild(b); $("objects").append(" ");
+  }
+  function pickFilament(name, restart = true) {
+    filament = FILAMENTS[name];
+    for (const b of $("swatches").children) b.setAttribute("aria-pressed", b.dataset.name === name);
+    if (restart && moves) replay();
+  }
+  for (const name of Object.keys(FILAMENTS)) {
+    const b = document.createElement("button");
+    b.className = "swatch"; b.style.background = FILAMENTS[name]; b.dataset.name = name;
+    b.setAttribute("aria-label", name + " filament"); b.onclick = () => pickFilament(name);
+    $("swatches").appendChild(b); $("swatches").append(" ");
+  }
+  const SPEEDS = [1, 3, 8, 20, 60];
+  $("slower").onclick = () => { speed = SPEEDS[Math.max(0, SPEEDS.indexOf(speed) - 1)]; };
+  $("faster").onclick = () => { speed = SPEEDS[Math.min(SPEEDS.length - 1, SPEEDS.indexOf(speed) + 1)]; };
+  $("pause").onclick = () => { paused = !paused; $("pause").textContent = paused ? "go on" : "pause"; };
+
+  pickFilament("persimmon", false);
+  start("vase");
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

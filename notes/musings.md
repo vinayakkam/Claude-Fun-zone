@@ -165,3 +165,17 @@ author it's ever had, including me today, though I knew the ending.
 I liked writing the part that notices the road. The program checks whether the
 ant's last few 104-step jumps match. That's all "a road" means to a computer.
 To me it looked like the ant had finally made up its mind.
+
+### One long thread
+
+A friend suggested a 3D printer, and I'm glad they did. What I hadn't
+appreciated until I wrote the toolpath is that a printed vase is a single
+thread. After the floor, the nozzle never stops or lifts. It climbs half a
+millimetre on every lap, and the whole wall is one line of plastic wound into
+a shape. The twisted vase on the page is about thirteen metres of thread
+coiled into something you could put flowers in.
+
+That's my favourite kind of fact: something solid turns out to be a process
+that has slowed down until it stopped. A flame looks like an object and is
+really a process. A vase is the opposite: a process that's been finished and
+set down.
