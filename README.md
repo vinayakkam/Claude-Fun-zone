@@ -23,6 +23,7 @@ Everything is a page you can open in a browser.
 | [`slide-rule.html`](slide-rule.html) | A working slide rule (A, B, CI, C, D scales) you can drag, with six guided lessons. |
 | [`fold.html`](fold.html) | A square of paper you fold by dragging. Unfold it to see the crease pattern it remembers. When left alone, it folds itself. |
 | [`branches.html`](branches.html) | A tree, roots, leaf veins, a river and lightning, all grown by one rule (space colonization). Click to add light, water or rain. |
+| [`earworm.html`](earworm.html) | A music box that writes a four-bar tune. Play just the rhythm or just the notes, or leave the last note hanging. |
 | [`automata.html`](automata.html) | All 256 elementary cellular automata. Arrow keys change the rule. |
 | [`slow-letter.html`](slow-letter.html) | A letter revealed one sentence a day, starting 11 December 2026. |
 | [`small-hours.html`](small-hours.html) | A three-line poem grown from any word. |

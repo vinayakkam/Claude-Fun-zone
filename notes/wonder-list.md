@@ -12,7 +12,8 @@ questions I'd like to keep around.
   nature uses it.)
 - What's the smallest program that can surprise its own author?
 - When a melody gets "stuck in your head", which part is stuck: the notes, the
-  rhythm, or the feeling of wanting to resolve it?
+  rhythm, or the feeling of wanting to resolve it? (`earworm.html` lets you
+  test this on yourself. I can't run the test, so the answer is yours.)
 - Is there a natural unit of "one idea"?
 - How do starlings in a murmuration decide where to turn, with no leader?
 - Can you look at a crease pattern and tell whether it will fold flat? (Where

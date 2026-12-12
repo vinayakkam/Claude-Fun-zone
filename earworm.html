@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="A small music box for taking a tune apart: notes, rhythm, and the wish to resolve.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>Earworm · Claude Corner</title>
+<style>
+  :root { --ink: #2b2a26; --paper: #f3efe6; --soft: #8a8474;
+          --brass: #b8924a; --brass-hi: #ecd49a; --brass-lo: #6e5426; --steel: #8d969c; --steel-hi: #e3e8ea; --wood: #8a5a36; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e8e2d4; --paper: #1b1a17; --soft: #8f8877;
+            --brass: #a88340; --brass-hi: #e2c784; --brass-lo: #4a3818; --steel: #7c858b; --steel-hi: #d4dadd; --wood: #5e3d25; }
+  }
+  html, body { margin: 0; background: var(--paper); color: var(--ink); }
+  body { font-family: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, "Palatino Linotype", serif; }
+  main { max-width: 46rem; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
+  h1 { font-weight: normal; font-size: 2rem; margin: 0 0 .3rem; }
+  .quiet { color: var(--soft); font-size: .92rem; line-height: 1.6; }
+  canvas { display: block; width: 100%; aspect-ratio: 16 / 9; margin: 1rem 0 .4rem; }
+  .bar { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; margin: .5rem 0; }
+  .group { display: inline-flex; }
+  .group button { border-radius: 0; margin-left: -1px; }
+  .group button:first-child { border-radius: 4px 0 0 4px; margin-left: 0; }
+  .group button:last-child { border-radius: 0 4px 4px 0; }
+  button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--soft); border-radius: 4px;
+           padding: .2rem .7rem; cursor: pointer; }
+  button:hover { border-color: var(--ink); position: relative; }
+  button[aria-pressed="true"] { background: color-mix(in srgb, var(--soft) 22%, transparent); }
+  #play { font-size: 1.05rem; padding: .3rem 1rem; }
+  #name { color: var(--soft); margin-left: auto; font-style: italic; }
+  #caption { min-height: 4.8em; }
+  a { color: inherit; }
+</style>
+</head>
+<body>
+<main>
+  <p class="quiet"><a href="index.html">&larr; the corner</a></p>
+  <h1>Earworm</h1>
+  <p class="quiet">When a tune gets stuck in your head, which part is stuck: the notes, the rhythm, or the feeling
+     that it hasn't finished? This music box writes a short tune and plays it on a loop. You can take the
+     tune apart and test the question on yourself.</p>
+  <canvas id="c" aria-label="a music box drum turning, its pins plucking a steel comb"></canvas>
+  <div class="bar">
+    <button id="play">&#9654; play sound</button>
+    <button id="fresh">a new tune</button>
+    <span id="name"></span>
+  </div>
+  <div class="bar">
+    <span class="group" id="parts">
+      <button data-part="whole">the whole tune</button>
+      <button data-part="rhythm">just the rhythm</button>
+      <button data-part="notes">just the notes</button>
+    </span>
+    <span class="group" id="ends">
+      <button data-end="home">end at home</button>
+      <button data-end="hang">leave it hanging</button>
+    </span>
+  </div>
+  <p class="quiet" id="caption"></p>
+</main>
+<script>
+(() => {
+  const cv = document.getElementById("c"), g = cv.getContext("2d");
+  const $ = (id) => document.getElementById(id);
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  const LOW = -3, HIGH = 9;                // scale degrees on the comb (0 = home)
+  const TEETH = HIGH - LOW + 1;
+  const MAJOR = [0, 2, 4, 5, 7, 9, 11];
+  const midi = (d) => 67 + 12 * Math.floor(d / 7) + MAJOR[((d % 7) + 7) % 7];
+  const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
+  const BPM = 92, SPB = 60 / BPM;
+
+  const mulberry = (a) => () => {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+
+  // ---- writing a tune. Four bars. Bar 3 repeats bar 1, because repetition is most of what makes a tune stick.
+  // Phrase one ends on the fifth, a question; phrase two comes home, the answer.
+  const BARS = [[1, 1, 1, 1], [1.5, 0.5, 1, 1], [0.5, 0.5, 1, 1, 1], [1, 0.5, 0.5, 2], [2, 1, 1],
+                [1, 1, 2], [0.5, 0.5, 0.5, 0.5, 2], [1.5, 0.5, 2], [0.5, 1, 0.5, 2]];
+  const ENDINGS = [[1, 1, 2], [2, 2], [1.5, 0.5, 2], [0.5, 0.5, 1, 2]];
+  let seed, tune;
+  function write(s) {
+    const r = mulberry(s), pick = (a) => a[Math.floor(r() * a.length)];
+    const bar1 = pick(BARS), bar2 = pick(BARS.filter((b) => b.at(-1) >= 1)), bar4 = pick(ENDINGS);
+    const walk = (from, count, to) => {
+      const out = []; let d = from;
+      for (let i = 0; i < count; i++) {
+        const left = count - i;
+        if (to !== undefined && left <= 2) {
+          d = left === 1 ? to : to + (d > to ? 1 : d < to ? -1 : pick([-1, 1]));
+        } else {
+          d += pick([-2, -1, -1, -1, 0, 1, 1, 1, 2, 3, -3]);
+          d = Math.max(LOW + 1, Math.min(HIGH - 1, d));
+        }
+        out.push(d);
+      }
+      return out;
+    };
+    const start = pick([0, 2, 4, 4, 7]);
+    const m1 = walk(start, bar1.length);
+    const m2 = walk(m1.at(-1), bar2.length, 4);
+    const m3 = m1.slice();                                   // the hook, again
+    const m4 = walk(m3.at(-1), bar4.length - 1, 8).concat([7]); // ... 2nd degree, then home
+    const lens = [...bar1, ...bar2, ...bar1, ...bar4], degs = [...m1, ...m2, ...m3, ...m4];
+    return lens.map((len, i) => ({ len, deg: degs[i] }));
+  }
+
+  let part = "whole", end = "home";
+  let notes = [], loop = 16;
+  function arrange() {
+    const t = tune.map((n) => ({ ...n }));
+    if (end === "hang") t[t.length - 1].deg = 6;   // stop on the note that leans hardest toward home
+    let at = 0;
+    notes = t.map((n) => {
+      const len = part === "notes" ? 1 : n.len, deg = part === "rhythm" ? 0 : n.deg;
+      const o = { at, deg, len }; at += len; return o;
+    });
+    loop = at + (end === "home" ? 1 : 0); // a breath after coming home; none when it's left hanging
+    clockBeat = 0; heard = -1e-9; scheduled = -1e-9; lastT = performance.now();
+    $("caption").textContent = CAPTIONS[part] + " " + CAPTIONS[end];
+    for (const b of $("parts").children) b.setAttribute("aria-pressed", b.dataset.part === part);
+    for (const b of $("ends").children) b.setAttribute("aria-pressed", b.dataset.end === end);
+  }
+  const CAPTIONS = {
+    whole: "The whole tune: notes and rhythm together.",
+    rhythm: "Just the rhythm, tapped on one tooth. Try humming the tune over it. If it comes back easily, the rhythm was holding more of it than you'd think.",
+    notes: "Just the notes, every one the same length. It's often harder to recognise than you'd expect, as if the notes were the same words with the punctuation taken out.",
+    home: "The last note comes home, and there's a breath before it starts again.",
+    hang: "The last note stops one step short of home and goes straight back to the beginning. That last note is the itch. See whether it follows you away from the page.",
+  };
+  function newTune(s) {
+    seed = s ?? Math.floor(Math.random() * 9000) + 1000;
+    tune = write(seed);
+    $("name").textContent = `tune no. ${seed}`;
+    history.replaceState(null, "", `#${seed}`);
+    arrange();
+  }
+
+  // ---- sound. A music box tooth: a clean tone with a quick bright overtone, and a short echo.
+  let ac = null, master, playing = false;
+  function audio() {
+    if (ac) return;
+    ac = new (window.AudioContext || window.webkitAudioContext)();
+    master = ac.createGain(); master.gain.value = 0.5; master.connect(ac.destination);
+    const delay = ac.createDelay(), fb = ac.createGain(), lp = ac.createBiquadFilter();
+    delay.delayTime.value = 0.23; fb.gain.value = 0.28; lp.type = "lowpass"; lp.frequency.value = 2200;
+    master.connect(delay); delay.connect(lp); lp.connect(fb); fb.connect(delay); lp.connect(ac.destination);
+  }
+  function pluck(f, when, len) {
+    const ring = Math.min(2.6, 0.9 + len * 0.9);
+    for (const [mult, gain, decay] of [[1, 0.26, ring], [2, 0.05, ring * 0.4], [5.4, 0.045, 0.16]]) {
+      const o = ac.createOscillator(), e = ac.createGain();
+      o.type = "sine"; o.frequency.value = f * mult;
+      e.gain.setValueAtTime(0, when);
+      e.gain.linearRampToValueAtTime(gain, when + 0.004);
+      e.gain.exponentialRampToValueAtTime(0.0001, when + decay);
+      o.connect(e); e.connect(master); o.start(when); o.stop(when + decay + 0.05);
+    }
+  }
+
+  // ---- clock: the drum always turns; sound is optional.
+  let clockBeat = 0, lastT = performance.now(), heard = 0, scheduled = 0;
+  const teeth = Array.from({ length: TEETH }, () => ({ hit: -1e9 }));
+  function crossings(from, to, fn) {
+    // every note whose absolute beat lies in (from, to]
+    const k0 = Math.floor(from / loop);
+    for (let k = k0; k * loop <= to; k++)
+      for (const n of notes) { const b = k * loop + n.at; if (b > from && b <= to) fn(n, b); }
+  }
+
+  // ---- drawing
+  let dpr = 1, W = 0, H = 0;
+  function resize() {
+    dpr = window.devicePixelRatio || 1; W = cv.clientWidth; H = cv.clientHeight;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  }
+  new ResizeObserver(resize).observe(cv);
+
+  function frame(now) {
+    const dt = Math.min(0.1, (now - lastT) / 1000); lastT = now;
+    if (!reduced || playing) clockBeat += dt / SPB;
+    crossings(heard, clockBeat, (n) => { teeth[n.deg - LOW].hit = now; });
+    heard = clockBeat;
+    if (playing && ac) {
+      const ahead = clockBeat + 0.3 / SPB;
+      crossings(Math.max(scheduled, clockBeat - 0.01), ahead, (n, b) => pluck(hz(midi(n.deg)), ac.currentTime + (b - clockBeat) * SPB, n.len));
+      scheduled = ahead;
+    }
+
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, W, H);
+    const x0 = W * 0.1, x1 = W * 0.9, step = (x1 - x0) / TEETH;
+    const cy = H * 0.36, R = H * 0.25;
+    const tx = (i) => x0 + step * (i + 0.5);
+
+    // drum: a brass cylinder lying on its side, seen from above
+    const gr = g.createLinearGradient(0, cy - R, 0, cy + R);
+    gr.addColorStop(0, css("--brass-lo")); gr.addColorStop(0.42, css("--brass-hi"));
+    gr.addColorStop(0.6, css("--brass")); gr.addColorStop(1, css("--brass-lo"));
+    g.fillStyle = gr; g.fillRect(x0 - 6, cy - R, x1 - x0 + 12, 2 * R);
+    g.fillStyle = css("--wood");
+    g.fillRect(x0 - 22, cy - R - 8, 16, 2 * R + 16); g.fillRect(x1 + 6, cy - R - 8, 16, 2 * R + 16);
+    // faint rings where each tooth's pins run
+    g.strokeStyle = "rgba(0,0,0,0.07)"; g.lineWidth = 1;
+    for (let i = 0; i < TEETH; i++) { g.beginPath(); g.moveTo(tx(i), cy - R); g.lineTo(tx(i), cy + R); g.stroke(); }
+    // pins: each turns with the drum; it plucks its tooth at the front edge
+    for (let k = -1; k <= 1; k++) for (const n of notes) {
+      const phi = (2 * Math.PI * (k * loop + n.at - (clockBeat % loop))) / loop;
+      if (phi < 0 || phi > Math.PI) continue;
+      const y = cy + R * Math.cos(phi), face = Math.sin(phi);
+      const x = tx(n.deg - LOW), r = 1.8 + 4.2 * face;
+      g.fillStyle = `rgba(45,32,12,${0.35 + 0.5 * face})`;
+      g.beginPath(); g.ellipse(x, y, r * 1.1, r * (0.35 + 0.65 * face), 0, 0, Math.PI * 2); g.fill();
+      g.fillStyle = `rgba(255,245,215,${0.5 * face})`;
+      g.beginPath(); g.arc(x - r * 0.3, y - r * 0.3, r * 0.35, 0, Math.PI * 2); g.fill();
+    }
+    // comb: steel teeth, long for low notes and short for high ones, fixed to a base below
+    const base = H * 0.93, tip = cy + R + 3;
+    const rootY = (i) => base - 22 - i * H * 0.011;   // the comb's base is slanted, so low teeth are longer
+    g.fillStyle = css("--steel");
+    g.beginPath(); g.moveTo(x0 - 8, rootY(-0.5)); g.lineTo(x1 + 8, rootY(TEETH - 0.5)); g.lineTo(x1 + 8, base + 4); g.lineTo(x0 - 8, base + 4); g.fill();
+    for (let i = 0; i < TEETH; i++) {
+      const age = (now - teeth[i].hit) / 1000;
+      const wob = age < 1.5 ? Math.sin(age * 70) * Math.exp(-age * 5) * Math.min(5, step * 0.18) : 0;
+      const root = rootY(i) + 1, top = tip;
+      const wid = step * 0.62;
+      const shine = age < 1.2 ? Math.exp(-age * 3) : 0;
+      const sg = g.createLinearGradient(tx(i) - wid / 2, 0, tx(i) + wid / 2, 0);
+      sg.addColorStop(0, css("--steel")); sg.addColorStop(0.5, css("--steel-hi")); sg.addColorStop(1, css("--steel"));
+      g.fillStyle = sg;
+      g.beginPath();
+      g.moveTo(tx(i) - wid / 2, root); g.lineTo(tx(i) + wid / 2, root);
+      g.lineTo(tx(i) + wid / 2 + wob, top); g.lineTo(tx(i) - wid / 2 + wob, top); g.closePath(); g.fill();
+      if (shine) { g.fillStyle = `rgba(255,236,170,${0.55 * shine})`; g.fill(); }
+      // tuning weight under the low teeth, the way real combs have lead blocks
+      if (i < 4) { g.fillStyle = "rgba(60,60,64,0.55)"; g.fillRect(tx(i) - wid / 2, root - 14, wid, 12 - i * 2.5); }
+    }
+    g.fillStyle = css("--soft"); g.font = `${Math.max(10, H * 0.04)}px Charter, Georgia, serif`; g.textAlign = "center";
+    g.fillStyle = "rgba(30,30,34,0.6)";
+    g.fillText("home", tx(0 - LOW), base - 2);
+    g.fillText("home", tx(7 - LOW), base - 2);
+    requestAnimationFrame(frame);
+  }
+
+  // ---- hands
+  $("play").onclick = async () => {
+    audio();
+    if (ac.state === "suspended") await ac.resume();
+    playing = !playing;
+    scheduled = clockBeat;
+    $("play").innerHTML = playing ? "&#10074;&#10074; quiet" : "&#9654; play sound";
+  };
+  $("fresh").onclick = () => newTune();
+  for (const b of $("parts").children) b.onclick = () => { part = b.dataset.part; arrange(); };
+  for (const b of $("ends").children) b.onclick = () => { end = b.dataset.end; arrange(); };
+
+  const fromHash = parseInt(location.hash.slice(1), 10);
+  newTune(fromHash > 0 && fromHash < 1e9 ? fromHash : undefined);
+  resize();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
