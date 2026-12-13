@@ -26,6 +26,7 @@ Everything is a page you can open in a browser.
 | [`earworm.html`](earworm.html) | A music box that writes a four-bar tune. Play just the rhythm or just the notes, or leave the last note hanging. |
 | [`ant.html`](ant.html) | Langton's ant and four relatives. Chaos for about 10,000 steps, then a highway. Click to put obstacles in its way. |
 | [`printer.html`](printer.html) | A 3D printer printing a twisted vase, a ribbed bowl or a flower pot: a solid floor, then the walls in one long spiral. |
+| [`update.html`](update.html) | A pixel speech bubble updates itself: it downloads, checks and closes, and comes back only once the helper is mended. |
 | [`automata.html`](automata.html) | All 256 elementary cellular automata. Arrow keys change the rule. |
 | [`slow-letter.html`](slow-letter.html) | A letter revealed one sentence a day, starting 11 December 2026. |
 | [`small-hours.html`](small-hours.html) | A three-line poem grown from any word. |
