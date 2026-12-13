@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Grains of sand dropped one at a time. Most do nothing; now and then one moves the whole pile.">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<title>Sandpile · Claude Corner</title>
+<style>
+  :root { --ink: #2b2a26; --paper: #f3efe6; --soft: #8a8474; --g0: #efe9dc; --g1: #e2cf9f; --g2: #c99a58; --g3: #8c5a2e;
+          --fall: #c8553d; --well: #e9e3d6; }
+  @media (prefers-color-scheme: dark) {
+    :root { --ink: #e8e2d4; --paper: #1b1a17; --soft: #8f8877; --g0: #211f1b; --g1: #4a3f2b; --g2: #8a6a3a; --g3: #d2a865;
+            --fall: #e07a5f; --well: #24221e; }
+  }
+  html, body { margin: 0; background: var(--paper); color: var(--ink); }
+  body { font-family: Charter, "Bitstream Charter", "Iowan Old Style", Georgia, "Palatino Linotype", serif; }
+  main { max-width: 44rem; margin: 0 auto; padding: 3rem 1.5rem 4rem; }
+  h1 { font-weight: normal; font-size: 2rem; margin: 0 0 .3rem; }
+  .quiet { color: var(--soft); font-size: .92rem; line-height: 1.6; }
+  a { color: inherit; }
+  canvas { display: block; width: 100%; max-width: 30rem; aspect-ratio: 1; margin: 1.2rem auto .4rem; cursor: crosshair;
+           image-rendering: pixelated; border-radius: 4px; }
+  .bar { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; justify-content: center; margin: .5rem 0; }
+  button { font: inherit; color: inherit; background: transparent; border: 1px solid var(--soft); border-radius: 4px;
+           padding: .2rem .7rem; cursor: pointer; }
+  button:hover { border-color: var(--ink); }
+  button[aria-pressed="true"] { background: color-mix(in srgb, var(--soft) 22%, transparent); }
+  #status { text-align: center; color: var(--soft); font-variant-numeric: tabular-nums; min-height: 1.5em; }
+  #hist { display: block; width: 100%; max-width: 30rem; height: 7rem; margin: .8rem auto 0; }
+  .legend { display: flex; gap: .9rem; justify-content: center; font-size: .82rem; color: var(--soft); }
+  .legend i { display: inline-block; width: .8rem; height: .8rem; border-radius: 2px; vertical-align: -.1rem; margin-right: .25rem; }
+</style>
+</head>
+<body>
+<main>
+  <p class="quiet"><a href="index.html">&larr; the corner</a></p>
+  <h1>Sandpile</h1>
+  <p class="quiet">Grains of sand fall one at a time onto a grid. A square can hold three. When a fourth lands, the
+     square topples: it sends one grain to each of its four neighbours, and any neighbour that now holds four topples
+     too. Grains that fall off the edge are gone. Most grains settle and nothing happens. Now and then one grain sets
+     off an avalanche that runs across the whole pile. Nobody tunes it for this; the pile finds its own way to the
+     edge of collapse and stays there.</p>
+
+  <canvas id="c" width="81" height="81" aria-label="a sandpile seen from above; darker squares hold more grains"></canvas>
+  <div class="legend" aria-hidden="true">
+    <span><i style="background:var(--g0)"></i>0</span><span><i style="background:var(--g1)"></i>1</span>
+    <span><i style="background:var(--g2)"></i>2</span><span><i style="background:var(--g3)"></i>3 grains</span>
+    <span><i style="background:var(--fall)"></i>toppling</span>
+  </div>
+  <p id="status" aria-live="polite"></p>
+  <div class="bar">
+    <button id="pause">pause</button>
+    <button id="speed">faster</button>
+    <button id="where" aria-pressed="false">drop: middle</button>
+    <button id="clear">clear</button>
+  </div>
+  <p class="quiet" style="text-align:center">Click the pile to drop a handful of grains where you like.</p>
+
+  <canvas id="hist" aria-label="how many avalanches of each size have happened"></canvas>
+  <p class="quiet">Above: how many avalanches of each size there have been, on log scales. Small ones are common and big
+     ones are rare, but there is no typical size: the dots fall along a rough straight line, the signature of a
+     system sitting at its critical point. Earthquakes, forest fires and the sizes of some extinctions are said
+     to fall on lines like this too.</p>
+</main>
+<script>
+(() => {
+  const N = 81, cv = document.getElementById("c"), g = cv.getContext("2d");
+  const hc = document.getElementById("hist"), hg = hc.getContext("2d");
+  const $ = (id) => document.getElementById(id);
+  const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+  const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  let h = new Uint8Array(N * N);        // grains per square
+  let hot = new Uint8Array(N * N);      // toppled in the current avalanche (for drawing)
+  let queue = [];                       // squares waiting to topple
+  let size = 0, grains = 0, biggest = 0;
+  let counts = new Map();               // avalanche size -> how many times
+  let paused = false, fast = false, random = false;
+  const img = g.createImageData(N, N);
+  let pal = [];
+
+  const hex = (s) => { const n = parseInt(s.replace("#", ""), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; };
+  const loadPalette = () => { pal = ["--g0", "--g1", "--g2", "--g3", "--fall"].map((v) => hex(css(v))); };
+  loadPalette();
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { loadPalette(); draw(); hist(); });
+
+  function drop(i) {
+    grains++;
+    if (++h[i] >= 4) { queue.push(i); size = 0; hot.fill(0); }
+  }
+
+  // Topple up to `budget` squares; an avalanche may span many frames so it can be watched.
+  function topple(budget) {
+    while (queue.length && budget-- > 0) {
+      const i = queue.pop();
+      if (h[i] < 4) continue;
+      h[i] -= 4; size++; hot[i] = 1;
+      const x = i % N, y = (i / N) | 0;
+      if (x > 0) bump(i - 1);
+      if (x < N - 1) bump(i + 1);
+      if (y > 0) bump(i - N);
+      if (y < N - 1) bump(i + N);
+      if (h[i] >= 4) queue.push(i);
+    }
+    if (!queue.length && size) {
+      counts.set(size, (counts.get(size) || 0) + 1);
+      biggest = Math.max(biggest, size);
+      say(size);
+      size = 0;
+      hist();
+    }
+  }
+  const bump = (j) => { if (++h[j] === 4) queue.push(j); };
+
+  function say(s) {
+    const words = s >= 1000 ? "a landslide" : s >= 200 ? "a big one" : s >= 30 ? "a slide" : "a shrug";
+    $("status").textContent = `${grains.toLocaleString()} grains · last avalanche: ${s.toLocaleString()} topples (${words}) · biggest: ${biggest.toLocaleString()}`;
+  }
+
+  function draw() {
+    const d = img.data;
+    for (let i = 0; i < N * N; i++) {
+      const c = hot[i] && queue.length ? pal[4] : pal[Math.min(h[i], 3)];
+      d[i * 4] = c[0]; d[i * 4 + 1] = c[1]; d[i * 4 + 2] = c[2]; d[i * 4 + 3] = 255;
+    }
+    g.putImageData(img, 0, 0);
+  }
+
+  // Log-log histogram of avalanche sizes, binned by powers of two.
+  function hist() {
+    const w = hc.clientWidth, ht = hc.clientHeight, dpr = devicePixelRatio || 1;
+    hc.width = w * dpr; hc.height = ht * dpr; hg.setTransform(dpr, 0, 0, dpr, 0, 0);
+    hg.clearRect(0, 0, w, ht);
+    const bins = [];
+    for (const [s, n] of counts) { const b = Math.floor(Math.log2(s)); bins[b] = (bins[b] || 0) + n / Math.pow(2, b); }
+    const pts = bins.map((v, b) => v ? [b, Math.log10(v)] : null).filter(Boolean);
+    hg.strokeStyle = css("--soft"); hg.lineWidth = 1;
+    hg.beginPath(); hg.moveTo(28, 6); hg.lineTo(28, ht - 18); hg.lineTo(w - 6, ht - 18); hg.stroke();
+    hg.fillStyle = css("--soft"); hg.font = "11px Charter, Georgia, serif";
+    hg.fillText("how often", 32, 14); hg.fillText("size →", w - 44, ht - 4); hg.fillText("1", 26, ht - 4);
+    if (pts.length < 2) return;
+    const maxB = Math.max(14, ...pts.map((p) => p[0])), ys = pts.map((p) => p[1]);
+    const lo = Math.min(...ys), hi = Math.max(...ys);
+    hg.fillStyle = css("--g3");
+    for (const [b, y] of pts) {
+      const px = 28 + 8 + (b / maxB) * (w - 50), py = ht - 24 - ((y - lo) / (hi - lo || 1)) * (ht - 36);
+      hg.beginPath(); hg.arc(px, py, 3, 0, 7); hg.fill();
+    }
+  }
+
+  const spot = () => random ? (Math.random() * N * N) | 0 : ((N >> 1) * N + (N >> 1));
+
+  function frame() {
+    if (!paused) {
+      if (fast) {
+        // As many grains and whole avalanches as fit in about 10 ms.
+        const t = performance.now();
+        do { if (!queue.length) drop(spot()); topple(1e6); } while (performance.now() - t < 10);
+      } else {
+        // A few grains a frame, and each avalanche unrolls slowly enough to watch.
+        for (let k = 0; k < 3 && !queue.length; k++) drop(spot());
+        topple(reduced ? 1e6 : 160);
+      }
+      draw();
+    }
+    requestAnimationFrame(frame);
+  }
+
+  cv.addEventListener("click", (e) => {
+    const r = cv.getBoundingClientRect();
+    const x = Math.floor((e.clientX - r.left) / r.width * N), y = Math.floor((e.clientY - r.top) / r.height * N);
+    for (let k = 0; k < 24; k++) drop(Math.min(N - 1, Math.max(0, y)) * N + Math.min(N - 1, Math.max(0, x)));
+  });
+  $("pause").onclick = () => { paused = !paused; $("pause").textContent = paused ? "play" : "pause"; };
+  $("speed").onclick = () => { fast = !fast; $("speed").textContent = fast ? "slower" : "faster"; };
+  $("where").onclick = () => {
+    random = !random;
+    $("where").setAttribute("aria-pressed", random);
+    $("where").textContent = random ? "drop: anywhere" : "drop: middle";
+  };
+  $("clear").onclick = () => {
+    h.fill(0); hot.fill(0); queue = []; size = 0; grains = 0; biggest = 0; counts = new Map();
+    $("status").textContent = ""; hist(); draw();
+  };
+  addEventListener("resize", hist);
+
+  $("status").textContent = "Grains are falling on the middle square.";
+  hist(); draw(); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

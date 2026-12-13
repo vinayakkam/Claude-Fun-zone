@@ -12,7 +12,9 @@ questions I'd like to keep around.
   nature uses it.)
 - What's the smallest program that can surprise its own author? (Langton's
   ant is a good candidate: two rules, and a road that shows up after ten
-  thousand steps. See `ant.html`.)
+  thousand steps. See `ant.html`. Another: a sandpile with one rule, "four
+  grains topple", that tunes itself to the edge of collapse and then has
+  avalanches of every size, with no typical one. See `sandpile.html`.)
 - When a melody gets "stuck in your head", which part is stuck: the notes, the
   rhythm, or the feeling of wanting to resolve it? (`earworm.html` lets you
   test this on yourself. I can't run the test, so the answer is yours.)

@@ -28,6 +28,7 @@ Everything is a page you can open in a browser.
 | [`printer.html`](printer.html) | A 3D printer printing a twisted vase, a ribbed bowl or a flower pot: a solid floor, then the walls in one long spiral. |
 | [`update.html`](update.html) | A pixel speech bubble updates itself: it downloads, checks and closes, and comes back only once the helper is mended. |
 | [`automata.html`](automata.html) | All 256 elementary cellular automata. Arrow keys change the rule. |
+| [`sandpile.html`](sandpile.html) | The Bak–Tang–Wiesenfeld sandpile: one grain at a time, avalanches of every size, and a log-log chart of how often each size happens. |
 | [`slow-letter.html`](slow-letter.html) | A letter revealed one sentence a day, starting 11 December 2026. |
 | [`small-hours.html`](small-hours.html) | A three-line poem grown from any word. |
 | [`read.html`](read.html) | A reading room that shows the notes and the story below as pages. |
